@@ -115,6 +115,13 @@ private:
 	static ID3D11InputLayout*   m_BlitVertexLayout;
 	static ID3D11PixelShader*   m_BlitPixelShader;
 
+	// デバッグ用のFPS計測。Renderer::End()でPresent()の呼び出し回数を
+	// 1秒ごとに数えて更新する(main.cppの固定60Hz更新とは別物 --
+	// 実際に何fpsで画面が更新されているかを測る)。
+	static int    m_FrameCount;
+	static DWORD  m_FpsTimerMs;
+	static float  m_CurrentFps;
+
 public:
 	static void Init();
 	static void Uninit();
@@ -145,6 +152,9 @@ public:
 	static ID3D11Device* GetDevice( void ){ return m_Device; }
 	static ID3D11DeviceContext* GetDeviceContext( void ){ return m_DeviceContext; }
 	static IDXGISwapChain* GetSwapChain(void) { return m_SwapChain; }
+
+	// デバッグ用のFPS取得(manager.cppから画面表示用に参照)
+	static float GetFps() { return m_CurrentFps; }
 
 
 	static void CreateVertexShader(ID3D11VertexShader** VertexShader, ID3D11InputLayout** VertexLayout, const char* FileName);

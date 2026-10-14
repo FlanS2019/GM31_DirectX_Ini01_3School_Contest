@@ -4,6 +4,17 @@
 #include "hud.h"
 #include "gameSettings.h" // STEP48: for SetInternalResolution()'s initial read
 #include <io.h>
+#include <dxgi.h>
+#pragma comment (lib, "dxgi.lib")
+
+// ノートPCなどのハイブリッドGPU環境で、Windowsが内蔵GPUをデフォルトに
+// 選んでしまうのを防ぐため、NVIDIA/AMDのドライバが直接見ているこの
+// エクスポート変数で「専用(ディスクリート)GPUを使ってほしい」と伝える。
+extern "C"
+{
+	__declspec(dllexport) DWORD NvOptimusEnablement = 0x00000001;
+	__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
 
 
 D3D_FEATURE_LEVEL       Renderer::m_FeatureLevel = D3D_FEATURE_LEVEL_11_0;
@@ -46,6 +57,10 @@ ID3D11VertexShader*       Renderer::m_BlitVertexShader{};
 ID3D11InputLayout*        Renderer::m_BlitVertexLayout{};
 ID3D11PixelShader*        Renderer::m_BlitPixelShader{};
 
+// デバッグ用のFPS計測
+int    Renderer::m_FrameCount = 0;
+DWORD  Renderer::m_FpsTimerMs = 0;
+float  Renderer::m_CurrentFps = 0.0f;
 
 
 
@@ -66,6 +81,16 @@ void Renderer::Init()
 	swapChainDesc.SampleDesc.Quality = 0;
 	swapChainDesc.Windowed = TRUE;
 
+	// GPU選択については、スワップチェーンを特定のアダプタに直接紐付ける
+	// 方式(IDXGIAdapterを列挙してD3D11CreateDeviceAndSwapChainに渡す)を
+	// 試したが、ウィンドウが実際に表示されているモニターを駆動している
+	// アダプタと選んだアダプタが一致しない環境でクロスアダプタ提示が
+	// 発生し、FPS無制限時にGPU/ドライバがTDRでタイムアウトして
+	// "D3D11: Removing Device"からの_com_error連鎖クラッシュを引き起こした。
+	// そのため元のpAdapter=NULL/D3D_DRIVER_TYPE_HARDWAREに戻し、GPU選択は
+	// ファイル先頭のNvOptimusEnablement/AmdPowerXpressRequestHighPerformance
+	// (ドライバが直接見るエクスポート変数)だけに任せる --
+	// これはクロスアダプタ提示を発生させない、業界で広く使われている安全な方法。
 	hr = D3D11CreateDeviceAndSwapChain( NULL,
 										D3D_DRIVER_TYPE_HARDWARE,
 										NULL,
@@ -397,6 +422,24 @@ void Renderer::Begin()
 void Renderer::End()
 {
 	m_SwapChain->Present( 1, 0 );
+
+#if _DEBUG
+	// デバッグ用:直近1秒あたりに実際にPresent()された回数からFPSを算出する。
+	// main.cppの固定60Hz更新や描画のfpsキャップとは別物 -- 実際に画面が
+	// 何fpsで更新されているかをここで直接測る。
+	m_FrameCount++;
+	DWORD now = timeGetTime();
+	if (m_FpsTimerMs == 0)
+	{
+		m_FpsTimerMs = now;
+	}
+	else if (now - m_FpsTimerMs >= 1000)
+	{
+		m_CurrentFps = m_FrameCount * 1000.0f / (float)(now - m_FpsTimerMs);
+		m_FrameCount = 0;
+		m_FpsTimerMs = now;
+	}
+#endif
 }
 
 

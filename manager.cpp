@@ -2,6 +2,7 @@
 #include "main.h"
 #include "manager.h"
 #include "renderer.h"
+#include "hud.h" // デバッグ用のFPS表示で使用
 #include "Input.h"
 #include "camera.h"
 #include "gameObject.h"
@@ -287,5 +288,18 @@ void Manager::Draw()
 			}
 		}
 	}
+
+#if _DEBUG
+	// デバッグ用:実際のFPSを画面左上に表示する。他のHud/メニュー描画が
+	// すべて終わった後、Renderer::End()の直前に描くことで常に最前面に乗る。
+	{
+		char fpsBuf[32];
+		sprintf_s(fpsBuf, "FPS: %.1f", Renderer::GetFps());
+		Hud::Begin();
+		Hud::DrawText(fpsBuf, 12.0f, 8.0f, 20.0f, false);
+		Hud::End();
+	}
+#endif
+
 	Renderer::End();
 }
