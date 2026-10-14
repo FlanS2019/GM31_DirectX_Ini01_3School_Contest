@@ -17,6 +17,11 @@ private:
 	float m_FlickerTimer = 0.0f;
 	float m_FlickerNextEventTime = 0.0f; // seconds until the next on/off flip
 
+	// FPS無制限時にUpdate()の呼び出し間隔がブレても点滅速度が変わらない
+	// よう、1/60固定ではなく実測の経過時間でm_FlickerTimerを進める。
+	// 0は「前回時刻未計測」を表す(StartFlicker()直後、または非点滅中)。
+	DWORD m_FlickerLastMs = 0;
+
 	bool m_FlashlightOn = false;
 	float m_FlashlightRange = 14.0f;
 	float m_FlashlightInnerCos = 0.93f; // full brightness inside this cone (~22 deg half-angle)
@@ -36,7 +41,7 @@ public:
 	void Init() override;
 	void Update() override;
 
-	void StartFlicker() { m_FlickerActive = true; m_FlickerTimer = 0.0f; m_FlickerNextEventTime = 0.0f; }
+	void StartFlicker() { m_FlickerActive = true; m_FlickerTimer = 0.0f; m_FlickerNextEventTime = 0.0f; m_FlickerLastMs = 0; }
 	void StopFlicker();
 
 	void SetEnable(bool enable) { m_Enable = enable; }

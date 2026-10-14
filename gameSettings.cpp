@@ -57,7 +57,7 @@ void GameSettings::Load()
 		else if (_stricmp(key, "SeVolume") == 0) g_SeVolume = Clamp01(fValue);
 		else if (_stricmp(key, "Brightness") == 0) g_Brightness = Clamp01(fValue);
 		else if (_stricmp(key, "Fullscreen") == 0) g_Fullscreen = (fValue != 0.0f);
-		else if (_stricmp(key, "FpsCap") == 0) g_FpsCap = std::max(0, std::min(2, (int)fValue));
+		else if (_stricmp(key, "FpsCap") == 0) g_FpsCap = std::max(0, std::min(GameSettings::GetMaxFpsCap(), (int)fValue));
 		else if (_stricmp(key, "MouseSensitivity") == 0) g_MouseSensitivity = std::max(0.25f, std::min(3.0f, fValue));
 		else if (_stricmp(key, "InvertY") == 0) g_InvertY = (fValue != 0.0f);
 		else if (_stricmp(key, "HorrorIntensity") == 0) g_HorrorIntensity = std::max(0, std::min(2, (int)fValue));
@@ -187,8 +187,18 @@ void GameSettings::SetFullscreen(bool fullscreen)
 int GameSettings::GetFpsCap() { return g_FpsCap; }
 void GameSettings::SetFpsCap(int fpsCap)
 {
-	// STEP24: 値の保持のみ -- 実フレームレート制限(WinMain側)は未実装。
-	g_FpsCap = std::max(0, std::min(2, fpsCap));
+	g_FpsCap = std::max(0, std::min(GameSettings::GetMaxFpsCap(), fpsCap));
+}
+
+int GameSettings::GetMaxFpsCap()
+{
+	// STEP: 「無制限」はデバッグビルドのみ解放(ちらつき/デバイスロストの
+	// 原因になりやすいため、製品版は60fpsまでに制限しておく)。
+#if _DEBUG
+	return 2; // 30/60/無制限
+#else
+	return 1; // 30/60まで
+#endif
 }
 
 float GameSettings::GetMouseSensitivity() { return g_MouseSensitivity; }

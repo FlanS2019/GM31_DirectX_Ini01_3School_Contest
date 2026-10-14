@@ -41,6 +41,7 @@ void LightTube::Uninit()
 void LightTube::SetFlicker(bool flicker)
 {
 	m_FlickerActive = flicker;
+	m_FlickerLastMs = 0;
 
 	if (flicker && !m_FlickerSE)
 	{
@@ -54,15 +55,23 @@ void LightTube::Update()
 {
 	GameObject::Update();
 
+	// STEP: FPS無制限設定でUpdate()の呼び出し間隔がブレても点滅速度が
+	// 変わらないよう、1/60固定加算ではなく実測の経過時間を使う
+	// (light.cppと同じ対応 -- SE再生のクールダウンにも同じdtを流用する)。
+	DWORD nowMs = timeGetTime();
+	float dt = (m_FlickerLastMs == 0) ? (1.0f / 60.0f) : (nowMs - m_FlickerLastMs) / 1000.0f;
+	m_FlickerLastMs = nowMs;
+	if (dt > 0.25f) dt = 0.25f; // 読み込み等で一時停止した直後の巻き戻し防止
+
 	if (m_FlickerSECooldown > 0.0f)
 	{
-		m_FlickerSECooldown -= 1.0f / 60.0f;
+		m_FlickerSECooldown -= dt;
 		if (m_FlickerSECooldown < 0.0f) m_FlickerSECooldown = 0.0f;
 	}
 
 	if (m_FlickerActive)
 	{
-		m_FlickerTimer += 1.0f / 60.0f;
+		m_FlickerTimer += dt;
 
 		if (m_FlickerTimer >= m_FlickerNextEventTime)
 		{

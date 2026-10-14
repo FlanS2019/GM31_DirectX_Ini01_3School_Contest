@@ -70,7 +70,13 @@ void Renderer::Init()
 
 	// デバイス、スワップチェーン作成
 	DXGI_SWAP_CHAIN_DESC swapChainDesc{};
-	swapChainDesc.BufferCount = 1;
+	// STEP: バッファが1枚(シングルバッファ)だと、画面に表示されている
+	// のと同じバッファに直接描き込むことになり、FPS無制限で描画が速く
+	// なるほどPresent()のタイミングでディスプレイ/録画ソフトが描画中の
+	// バッファを捉えてしまいやすくなる(画面のちらつき/録画時の黒フラッシュ
+	// の原因になりやすい)。バッファを2枚(ダブルバッファ)にして、表示用と
+	// 描画用を分離する。
+	swapChainDesc.BufferCount = 2;
 	swapChainDesc.BufferDesc.Width = SCREEN_WIDTH;
 	swapChainDesc.BufferDesc.Height = SCREEN_HEIGHT;
 	swapChainDesc.BufferDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;	swapChainDesc.BufferDesc.RefreshRate.Numerator = 60;

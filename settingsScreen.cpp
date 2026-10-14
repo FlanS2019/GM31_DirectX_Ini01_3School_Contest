@@ -96,9 +96,12 @@ namespace
 			break;
 		case Row_FpsCap:
 		{
+			// STEP: 「無制限」はデバッグビルドのみ(GameSettings::GetMaxFpsCap()
+			// 参照)。製品版では30/60の2択で折り返す。
+			int maxFpsCap = GameSettings::GetMaxFpsCap();
 			int v = GameSettings::GetFpsCap() + direction;
-			if (v < 0) v = 2;
-			if (v > 2) v = 0;
+			if (v < 0) v = maxFpsCap;
+			if (v > maxFpsCap) v = 0;
 			GameSettings::SetFpsCap(v);
 			break;
 		}

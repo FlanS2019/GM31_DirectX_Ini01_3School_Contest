@@ -19,6 +19,10 @@ private:
 	float m_FlickerTimer = 0.0f;
 	float m_FlickerNextEventTime = 0.0f;
 
+	// FPS無制限時にUpdate()の呼び出し間隔がブレても点滅速度が変わらない
+	// よう、1/60固定ではなく実測の経過時間でタイマーを進める(light.h参照)。
+	DWORD m_FlickerLastMs = 0;
+
 	Audio* m_FlickerSE = nullptr;
 
 	float m_FlickerSECooldown = 0.0f;

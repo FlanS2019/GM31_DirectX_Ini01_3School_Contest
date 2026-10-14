@@ -75,7 +75,17 @@ void Light::Update()
 
 	if (m_FlickerActive)
 	{
-		m_FlickerTimer += 1.0f / 60.0f;
+		// STEP: FPS無制限設定だと、Update()の呼び出し間隔が一定だという
+		// 前提の「1/60固定加算」では点滅が速くなってしまう(実測の経過
+		// 時間ではなく、Update()が呼ばれた回数で時間を進めてしまうため)。
+		// timeGetTime()で実際に経過した時間を測ってm_FlickerTimerを
+		// 進めることで、FPS設定に関係なく同じ速さで点滅するようにする。
+		DWORD nowMs = timeGetTime();
+		float dt = (m_FlickerLastMs == 0) ? (1.0f / 60.0f) : (nowMs - m_FlickerLastMs) / 1000.0f;
+		m_FlickerLastMs = nowMs;
+		if (dt > 0.25f) dt = 0.25f; // 読み込み等で一時停止した直後の巻き戻し防止
+
+		m_FlickerTimer += dt;
 
 		if (m_FlickerTimer >= m_FlickerNextEventTime)
 		{
@@ -87,6 +97,7 @@ void Light::Update()
 	else
 	{
 		m_FlickerOn = true;
+		m_FlickerLastMs = 0;
 	}
 
 	if (m_FlashlightOn)

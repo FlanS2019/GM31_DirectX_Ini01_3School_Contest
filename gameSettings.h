@@ -33,10 +33,17 @@ public:
 	static bool GetFullscreen();
 	static void SetFullscreen(bool fullscreen);
 
-	// 0 = 30fps, 1 = 60fps, 2 = 無制限。こちらも値の保持のみ -- 実際の
-	// フレームレート制限(WinMain側のメッセージループ)は未実装。
+	// 0 = 30fps, 1 = 60fps, 2 = 無制限。実際のフレームレート制限は
+	// main.cppのメッセージループ側(drawIntervalMs)。
 	static int GetFpsCap();
 	static void SetFpsCap(int fpsCap);
+
+	// STEP: 「無制限」(2)はFPSが伸びるほどダブルバッファ不足等の影響を
+	// 受けやすく、製品版では見せたくない -- デバッグビルドでのみ選択可能
+	// にする。製品版での上限は60(1)まで。設定画面(settingsScreen.cpp)の
+	// 選択肢の折り返し幅と、GameSettings側のクランプ(SetFpsCap/Load)の
+	// 両方がこれを参照する。
+	static int GetMaxFpsCap();
 
 	// マウス感度の倍率(1.0が現状のデフォルト挙動と同じ)。Camera::Update()
 	// が毎フレーム読みに行くだけなので、こちらにはSet側の追加配線はない。
