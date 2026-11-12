@@ -21,6 +21,14 @@ public:
 
 	virtual bool IsBlocking() const { return m_Blocking; }
 
+	// STEP: Box::Draw()はtranslateを(pos.x, pos.y - scale.y, pos.z)にして
+	// 描画している(頂点モデルはワールド-1..1前提)ため、実際に見えている
+	// 箱のY方向の中心はpos.yそのものではなくpos.y - scale.yになる。
+	// Player.cppの当たり判定はこの「見た目の中心Y」を使う必要があるが、
+	// Door(door.h)は自前のDraw()でオフセット無しのpos.yをそのまま中心として
+	// 描いているため、サブクラスごとに値を変えられるよう仮想関数にする。
+	virtual float GetCollisionCenterY() const { return m_Position.y - m_Scale.y; }
+
 	// STEP51: walls/ceiling/door-frames -- never cull. These are exactly the
 	// large, structural pieces a generic fixed-radius cull sphere can't
 	// safely approximate (see gameObject.h IsCullable()).

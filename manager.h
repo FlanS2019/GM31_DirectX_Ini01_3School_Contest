@@ -4,7 +4,6 @@
 #include <vector>
 
 class GameObject;
-class m_Scene;
 class Scene;
 
 
@@ -30,7 +29,14 @@ public:
 	static void Draw();
 
 	static void SetPaused(bool paused) { m_Paused = paused; }
-	static bool IsPaused() { return m_Paused; }
+	// STEP08(仕様書13.3): DebugManagerが開いている間もここがtrueになるように
+	// (m_PausedとのOR -- 実装はmanager.cpp。DebugManager自体はm_Pausedを直接は触らない)。
+	static bool IsPaused();
+
+	// STEP: a scene-change fade is already pending (m_NextScene set, not yet
+	// swapped in) -- lets a menu avoid re-opening itself or firing another
+	// action mid-transition (see pauseMenu.cpp's Escape-during-fade guard).
+	static bool IsChangingScene() { return m_NextScene != nullptr; }
 
 	static float GetFadeAlpha();
 

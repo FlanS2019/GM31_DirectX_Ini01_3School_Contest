@@ -16,6 +16,7 @@
 #include "menuSound.h"
 #include "horror.h"
 #include "gameStartText.h"
+#include "debugManager.h" // STEP08
 #include <cstdio>
 
 void UndergroundLoadingScreen::Init()
@@ -44,7 +45,13 @@ void UndergroundLoadingScreen::Init()
 	m_Steps.push_back({ []() { Manager::AddGameObject<PauseMenu>(); }, "ポーズメニュー" });
 	m_Steps.push_back({ []() { Manager::AddGameObject<SettingsScreen>(); }, "設定画面" });
 	m_Steps.push_back({ []() { Manager::AddGameObject<MenuSound>(); }, "メニュー効果音" });
-	m_Steps.push_back({ []() { Manager::AddGameObject<Horror>(); }, "ホラー演出" });
+	m_Steps.push_back({ []() {
+		// STEP: ステージ１(廃墟)側の座標を前提とする近接ジャンプスケアを地下では無効化する
+		// (horror.h/cppのm_IsUnderground参照)。
+		Horror* horror = Manager::AddGameObject<Horror>();
+		horror->SetUnderground(true);
+	}, "ホラー演出" });
+	m_Steps.push_back({ []() { Manager::AddGameObject<DebugManager>(); }, "デバッグ機能" }); // STEP08
 	m_Steps.push_back({ []() {
 			// STEP02(stage2)-fix: "地下ステージスタートのとき、廃墟、はじめ
 			// ではなく地下、はじめに変更で" -- GameStartText used to always

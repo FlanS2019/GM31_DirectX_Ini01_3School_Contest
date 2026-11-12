@@ -1,4 +1,4 @@
-//title.h
+//result.h
 #pragma once
 #include "menuBackgroundScene.h"
 

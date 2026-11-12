@@ -85,7 +85,10 @@ public:
 	{
 		return sqrtf(x * x + y * y + z * z);
 	}
-	static float dot(Vector3& a,Vector3& b)
+	// STEP: 非 const 左値参照だと一時オブジェクト(一時式の演算結果など)を
+	// そのまま渡せない(コンパイルエラーになる)。dot()自体は
+	// a/bを変更しないので const 参照にする。
+	static float dot(const Vector3& a, const Vector3& b)
 	{
 		return a.x * b.x + a.y * b.y + a.z * b.z;
 	}

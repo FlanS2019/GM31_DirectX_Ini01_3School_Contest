@@ -53,6 +53,15 @@ public:
 	static bool GetInvertY();
 	static void SetInvertY(bool invert);
 
+	// STEP07(仕様書7): 画面左上のFPS表示(画面表示設定)と、Present()のタフの
+	// 垂直同期(VSync)。デバッグビルドではFPS表示はこの設定に関わらず常に
+	// 表示される(manager.cpp参照)。
+	static bool GetShowFps();
+	static void SetShowFps(bool show);
+
+	static bool GetVSync();
+	static void SetVSync(bool vsync);
+
 	// 0 = 弱, 1 = 中, 2 = 強。horror.cppがヴィネット/フラッシュの強さと
 	// 不定期アンビエントSEの間隔を読みに行く。
 	static int GetHorrorIntensity();
@@ -70,4 +79,11 @@ public:
 	// ResetToDefault() -- that resets audio/video prefs, not save progress.
 	static bool IsStageCleared(int stageIndex);
 	static void SetStageCleared(int stageIndex);
+
+	// STEP06(仕様書4): プレイヤーが導入文＋操作チュートリアル（初回のみ）を見たかどうか。
+	// stageSelectMenu.cppのcase 0がこれを見てIntro経由か直接Gameかを判定する。
+	// StagesClearedと同じ理由でResetToDefault()の対象外(進行状況の一種で、
+	// 音声/画面の設定ではないため)。
+	static bool HasSeenTutorial();
+	static void SetHasSeenTutorial(bool seen);
 };

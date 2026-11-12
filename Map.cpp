@@ -17,6 +17,7 @@
 #include "stainDirt.h"
 #include "stainBlood.h"
 #include "door.h"
+#include "batteryItem.h" // STEP02 (懐中電灯バッテリー)
 #include <cmath>
 #include <vector>
 
@@ -34,13 +35,13 @@ namespace
 	{
 		"############",
 		"#AAA#..#CRC#",
-		"#AKA...DCCC#",
+		"#AKA.V.DCCC#",
 		"#XAA#..#CCC#",
 		"#####..#####",
 		"#BMB#..#NPN#",
-		"#BBBG...NNN#",
+		"#BBBG..VNNN#",
 		"#FBB#..#NNN#",
-		"#####..#####",
+		"#####V.#####",
 		"#####..#####",
 		"#####E######",
 	};
@@ -504,10 +505,25 @@ namespace
 	// pitch/rollは0のまま(=モデル本来の寝かせ姿勢)、yRotationだけ適当な
 	// 角度にして「雑に転がってる」感を出す。原点はもともと床(Y≒0.0006)
 	// にほぼ一致しているので、追加の持ち上げは不要。
+	// STEP: WoodenPallet_Broken2.objのモデル自体のピボットは原点になく、ローカル
+	// Xが約2.39～3.59(中心約2.99)付近にオフセットされている
+	// (woodenPallet.cppのコメント参照)。寄せかかる姿(SpawnLeaningPallet)では
+	// 立てるピッチ回転がこのローカルXオフセットを「壁沿い方向」にしか
+	// 逃がさないため害がなかったが、平に寝かせるこの姿(pitch=0)では
+	// 回転で吸収されず、yRotationだけ回った方向にfloorPositionから最大約3ユニット
+	// ズレて持ち上がる(監査レポート参照。undergroundMap.cppのグリッド配置で実際に
+	// 隣の壁セルに食い込む例が確認された)。pitch=0のときは回転が打ち消さな
+	// いので、ここでyRotation分だけ逆回転したオフセットを引いてからSetPosition()に
+	// 渡すことで、見た目の中心が常にfloorPositionに一致するようにする。
+	// (寄せかかる姿はdoor.cppがすでにこのオフセットを前提に調整済みなので触らない。)
 	void SpawnFlatPallet(const Vector3& floorPosition, float yRotation)
 	{
+		const float kLocalPivotOffsetX = 2.99f;
+		float c = cosf(yRotation), s = sinf(yRotation);
+		Vector3 worldPivotOffset(kLocalPivotOffsetX * c, 0.0f, -kLocalPivotOffsetX * s);
+
 		WoodenPallet* pallet = Manager::AddGameObject<WoodenPallet>();
-		pallet->SetPosition(floorPosition);
+		pallet->SetPosition(floorPosition - worldPivotOffset);
 		pallet->SetRotation({ 0.0f, yRotation, 0.0f });
 	}
 
@@ -761,6 +777,16 @@ void Map::Init()
 				Key* key = Manager::AddGameObject<Key>();
 				key->SetPosition({ center.x, key->GetPosition().y, center.z });
 				key->SetKeyId(0);
+				break;
+			}
+			case 'V':
+			{
+				// STEP02 (懐中電灯バッテリー仕様書 6.1章): 電池アイテムの配置。
+				// 数・位置はテスト用の暫定であり、バランス調整は実際にプレイ
+				// しながら自由に増減・移動してもらって構わない(このファイル上部
+				// のg_Grid内で'V'を置いたセルがそのままスポーン位置になる)。
+				BatteryItem* battery = Manager::AddGameObject<BatteryItem>();
+				battery->SetPosition({ center.x, battery->GetPosition().y, center.z });
 				break;
 			}
 			case 'X':

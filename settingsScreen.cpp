@@ -18,10 +18,13 @@ namespace
 		Row_Brightness,
 		Row_Resolution, // STEP48
 		Row_Fullscreen,
+		Row_VSync,   // STEP07(仕様書7)
 		Row_FpsCap,
+		Row_ShowFps, // STEP07(仕様書7)
 		Row_MouseSensitivity,
 		Row_InvertY,
 		Row_HorrorIntensity,
+		Row_HowToPlay, // STEP06(仕様書4): 操作説明を再表示
 		Row_ResetDefault,
 		Row_Back,
 		Row_Count,
@@ -34,10 +37,13 @@ namespace
 		"画面の光量",
 		"解像度", // STEP48
 		"ウィンドウ/フルスクリーン",
+		"垂直同期(VSync)", // STEP07
 		"フレームレート上限",
+		"FPS表示", // STEP07
 		"マウス感度",
 		"Y軸反転",
 		"ホラー演出の強さ",
+		"操作説明を見る", // STEP06
 		"デフォルトに戻す",
 		"戻る",
 	};
@@ -94,6 +100,9 @@ namespace
 		case Row_Fullscreen:
 			GameSettings::SetFullscreen(!GameSettings::GetFullscreen()); // トグルなので方向は無視
 			break;
+		case Row_VSync:
+			GameSettings::SetVSync(!GameSettings::GetVSync()); // トグルなので方向は無視
+			break;
 		case Row_FpsCap:
 		{
 			// STEP: 「無制限」はデバッグビルドのみ(GameSettings::GetMaxFpsCap()
@@ -110,6 +119,9 @@ namespace
 			break;
 		case Row_InvertY:
 			GameSettings::SetInvertY(!GameSettings::GetInvertY());
+			break;
+		case Row_ShowFps:
+			GameSettings::SetShowFps(!GameSettings::GetShowFps()); // トグルなので方向は無視
 			break;
 		case Row_HorrorIntensity:
 		{
@@ -143,8 +155,14 @@ namespace
 		case Row_Fullscreen:
 			sprintf_s(outBuf, bufSize, "%s", GameSettings::GetFullscreen() ? "フルスクリーン" : "ウィンドウ");
 			break;
+		case Row_VSync:
+			sprintf_s(outBuf, bufSize, "%s", GameSettings::GetVSync() ? "ON" : "OFF");
+			break;
 		case Row_FpsCap:
 			sprintf_s(outBuf, bufSize, "%s", kFpsCapLabels[GameSettings::GetFpsCap()]);
+			break;
+		case Row_ShowFps:
+			sprintf_s(outBuf, bufSize, "%s", GameSettings::GetShowFps() ? "ON" : "OFF");
 			break;
 		case Row_MouseSensitivity:
 			sprintf_s(outBuf, bufSize, "%.2fx", GameSettings::GetMouseSensitivity());
@@ -167,6 +185,19 @@ void SettingsScreen::Update()
 	if (!m_Open) return;
 
 	MenuSound* menuSound = Manager::GetGameObject<MenuSound>(); // STEP27
+
+	// STEP-fix(バグ報告4改): 操作説明オーバーレイ表示中は、他の行操作を
+	// 全部無視して閉じるだけにする。
+	if (m_ShowingHowToPlay)
+	{
+		bool close = Input::GetKeyTrigger(VK_ESCAPE) || Input::GetKeyTrigger(VK_RETURN) || Input::GetMouseLeftTrigger();
+		if (close)
+		{
+			m_ShowingHowToPlay = false;
+			if (menuSound) menuSound->PlayConfirm();
+		}
+		return;
+	}
 
 	if (Input::GetKeyTrigger(VK_ESCAPE))
 	{
@@ -203,7 +234,7 @@ void SettingsScreen::Update()
 				}
 				if (Input::GetMouseLeftTrigger())
 				{
-					if (row == Row_ResetDefault || row == Row_Back)
+					if (row == Row_ResetDefault || row == Row_Back || row == Row_HowToPlay)
 					{
 						mouseConfirm = true;
 					}
@@ -249,12 +280,46 @@ void SettingsScreen::Update()
 			Close();
 			if (menuSound) menuSound->PlayConfirm();
 		}
+		else if (m_Selected == Row_HowToPlay)
+		{
+			// STEP-fix(バグ報告4改): 「説明系をどこかで後からでも見れるように
+			// したい、ゲーム画面でも見れるようにしてほしい」-- シーン切替え
+			// ではなく、この設定画面の上に説明文を重ねて出すだけにすれば、
+			// タイトル/プレイ中どちらからでもプレイ状況を壊さずに見返せる。
+			if (menuSound) menuSound->PlayConfirm();
+			m_ShowingHowToPlay = true;
+		}
 	}
+}
+
+// STEP-fix(バグ報告4改): 「操作説明を見る」で開く、簡易な説明オーバーレイ
+// (howToPlayMenu.cppのDraw()と同じ4行+電池の一言を、設定画面の上に
+// 重ねて出すだけ -- シーンは一切変えない)。
+void SettingsScreen::DrawHowToPlayOverlay()
+{
+	Hud::DrawFilledRect(0.0f, 0.0f, (float)SCREEN_WIDTH, (float)SCREEN_HEIGHT, 0.0f, 0.0f, 0.0f, 0.78f);
+
+	const float centerX = SCREEN_WIDTH * 0.5f;
+	Hud::DrawText("操作説明", centerX, 200.0f, 45.0f, true);
+
+	Hud::DrawText("WASD: 移動", centerX - 420.0f, 460.0f, 30.0f, true);
+	Hud::DrawText("マウス: 視点移動", centerX + 420.0f, 460.0f, 30.0f, true);
+	Hud::DrawText("E / クリック: 調べる・開ける", centerX - 420.0f, 760.0f, 30.0f, true);
+	Hud::DrawText("ESC: 一時停止", centerX + 420.0f, 760.0f, 30.0f, true);
+	Hud::DrawText("懐中電灯のバッテリーに注意。電池を拾うと回復する。", centerX, 610.0f, 26.0f, true);
+
+	Hud::DrawText("[ESC / Enter / クリック] 閉じる", centerX, 860.0f, 26.0f, true);
 }
 
 void SettingsScreen::DrawUI()
 {
 	if (!m_Open) return;
+
+	if (m_ShowingHowToPlay)
+	{
+		DrawHowToPlayOverlay();
+		return;
+	}
 
 	Hud::DrawFilledRect(0.0f, 0.0f, (float)SCREEN_WIDTH, (float)SCREEN_HEIGHT, 0.0f, 0.0f, 0.0f, 0.55f);
 
@@ -277,7 +342,7 @@ void SettingsScreen::DrawUI()
 		sprintf_s(labelBuf, "%s%s", selected ? "> " : "  ", kRowLabels[row]);
 		Hud::DrawText(labelBuf, labelX, y, 30.0f, false); // STEP34: 1.5x
 
-		if (row != Row_ResetDefault && row != Row_Back)
+		if (row != Row_ResetDefault && row != Row_Back && row != Row_HowToPlay)
 		{
 			char valueBuf[32];
 			FormatValueText(row, valueBuf, sizeof(valueBuf));

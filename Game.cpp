@@ -31,12 +31,14 @@
 #include "menuSound.h" 
 #include "gameStartText.h" 
 #include "loadingScreen.h"
+#include "failureManager.h" // STEP03
 #include <list>
 
 
 void Game::Init()
 {
 	GameStats::Reset();
+	FailureManager::Reset(); // STEP03: 前回プレイの失敗状態を持ち越さない
 
 	// STEP01(stage2): Underground overrides Player's spawn point via
 	// Player::SetSpawnPosition() -- reset it back to Game's own original
@@ -57,29 +59,39 @@ void Game::Update()
 	if (!Manager::IsPaused())
 	{
 		GameStats::Tick();
+		FailureManager::Update(); // STEP03: ポーズ中は失敗タイマーも進めない
 	}
 
-	// stop particles
-	if (Input::GetKeyPress(VK_F2))
+	// STEP: F2/F3はデバッグ用のパーティクル停止/再開テストキーだったが、
+	// _DEBUGで囲っていなく製品版でも有効だった上、Sceneレベルの
+	// Update()はGameObjectレベルと違いポーズ中も止まらず呼ばれるため、
+	// ポーズ中でもF2/F3が効いてしまっていた(監査レポート参照)。
+#if _DEBUG
+	if (!Manager::IsPaused())
 	{
-		auto particles = Manager::GetGameObjects<Particle>();
-
-		for (auto particle : particles)
+		// stop particles
+		if (Input::GetKeyPress(VK_F2))
 		{
-			particle->SetActive(false);
+			auto particles = Manager::GetGameObjects<Particle>();
+
+			for (auto particle : particles)
+			{
+				particle->SetActive(false);
+			}
+		}
+
+		// resume particles
+		if (Input::GetKeyPress(VK_F3))
+		{
+			auto particles = Manager::GetGameObjects<Particle>();
+
+			for (auto particle : particles)
+			{
+				particle->SetActive(true);
+			}
 		}
 	}
-
-	// resume particles
-	if (Input::GetKeyPress(VK_F3))
-	{
-		auto particles = Manager::GetGameObjects<Particle>();
-
-		for (auto particle : particles)
-		{
-			particle->SetActive(true);
-		}
-	}
+#endif
 }
 
 void Game::Draw()

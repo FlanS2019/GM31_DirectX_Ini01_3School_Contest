@@ -21,6 +21,11 @@ void WoodenPallet::Uninit()
 	if (m_VertexLayout) { m_VertexLayout->Release(); m_VertexLayout = nullptr; }
 	if (m_VertexShader) { m_VertexShader->Release(); m_VertexShader = nullptr; }
 	if (m_PixelShader) { m_PixelShader->Release(); m_PixelShader = nullptr; }
+
+
+	// STEP: 基底クラスのUninit()を呼び、AddComponent()で
+	// 追加したComponent(ModelRenderer/Audio等)の解放漏れを防ぐ。
+	GameObject::Uninit();
 }
 
 void WoodenPallet::Draw()

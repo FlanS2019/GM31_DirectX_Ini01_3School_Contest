@@ -10,7 +10,11 @@
 #include "pauseMenu.h" // STEP24
 #include "settingsScreen.h" // STEP24
 #include "underground.h" // STEP01-fix(stage2): IsTransitionActive() -- see Draw() below
+#include "light.h"       // STEP01 (懐中電灯バッテリー): 残量HUD
+#include "failureManager.h" // STEP03
 #include <cstring>
+#include <cstdio>
+#include <cmath>
 
 namespace
 {
@@ -235,7 +239,12 @@ void Interact::ApplyTarget(Interactable* newTarget)
 void Interact::ShowWarning(const char* text, float seconds)
 {
 	if (!text) return;
-	strcpy_s(s_WarningText, text);
+	// STEP: strcpy_s(固定バッファ, text)はs_WarningText[128]を超える長さの文字列が
+	// 渡されると(現在の呼び出し元はすべて短い固定文字列だが、
+	// 将来動的な文字列を渡す呼び出しが増えた際の事故を防ぐ) invalid
+	// parameter handler経由で落ちる(監査レポート参照)。切り詰めても安全な
+	// strncpy_sに変えておく。
+	strncpy_s(s_WarningText, text, _TRUNCATE);
 	s_WarningTimer = seconds;
 }
 
@@ -349,6 +358,47 @@ void Interact::Draw()
 		}
 	}
 
+	{
+		// STEP01 (懐中電灯バッテリー仕様書 5章・6.1章): 常時表示するバッテリー残量UI。
+		// 画面左下、ホットバー(画面下中央)と重ならない位置に、同じ高さ(kSlotY)で揃える。
+		Light* light = Manager::GetGameObject<Light>();
+		if (light)
+		{
+			const float kBatteryIconW = 64.0f;
+			const float kBatteryIconH = 34.0f;
+			const float kBatteryX = 40.0f;
+			const float kBatteryY = kSlotY + (kSlotSize - kBatteryIconH) * 0.5f;
+			const float kInset = 4.0f;
+
+			float percent = light->GetBatteryPercent(); // 0..100
+			if (percent < 0.0f) percent = 0.0f;
+			float fill01 = percent / 100.0f;
+
+			bool low = !light->IsBatteryDead() && percent > 0.0f && percent <= 20.0f;
+			float pulse = low ? (0.55f + 0.45f * (0.5f + 0.5f * sinf(timeGetTime() * 0.006f))) : 1.0f;
+
+			// 乾電池風の簡易アイコン(本体+端子の突起)。
+			float nubW = kBatteryIconW * 0.08f;
+			float nubH = kBatteryIconH * 0.4f;
+			Hud::DrawFilledRect(kBatteryX - nubW, kBatteryY + (kBatteryIconH - nubH) * 0.5f, nubW, nubH, 0.75f, 0.75f, 0.75f, pulse);
+			Hud::DrawFilledRect(kBatteryX, kBatteryY, kBatteryIconW, kBatteryIconH, 0.75f, 0.75f, 0.75f, pulse * 0.9f);
+			Hud::DrawFilledRect(kBatteryX + kInset, kBatteryY + kInset, kBatteryIconW - kInset * 2.0f, kBatteryIconH - kInset * 2.0f, 0.05f, 0.05f, 0.05f, 1.0f);
+
+			float fillW = (kBatteryIconW - kInset * 2.0f) * fill01;
+			if (fillW > 0.0f)
+			{
+				float fr = light->IsBatteryDead() ? 0.55f : (low ? (0.55f + 0.2f * pulse) : 0.85f);
+				float fg = light->IsBatteryDead() ? 0.08f : (low ? 0.15f : 0.85f);
+				float fb = light->IsBatteryDead() ? 0.08f : (low ? 0.15f : 0.85f);
+				Hud::DrawFilledRect(kBatteryX + kInset, kBatteryY + kInset, fillW, kBatteryIconH - kInset * 2.0f, fr, fg, fb, pulse);
+			}
+
+			char buf[16];
+			sprintf_s(buf, "%d%%", (int)(percent + 0.5f));
+			Hud::DrawText(buf, kBatteryX + kBatteryIconW + 10.0f, kBatteryY + (kBatteryIconH - 24.0f) * 0.5f, 24.0f, false);
+		}
+	}
+
 	if (hasPrompt)
 	{
 		Hud::DrawText(GetPromptText(), promptX, promptY, 33.0f, true); // STEP34: 1.5x
@@ -370,6 +420,11 @@ void Interact::Draw()
 		SettingsScreen* settings = Manager::GetGameObject<SettingsScreen>();
 		if (settings) settings->DrawUI();
 	}
+
+	// STEP03: バッテリー切れ失敗の暗転+「失敗」表示。PauseMenu/SettingsScreenより後、
+	// 実際のシーン遷移フェード(下)より前に描いておく(遷移が進むほどそちらが
+	// 上から暗く覆いかぶ形)。
+	FailureManager::Draw();
 
 	// STEP37: シーン遷移の黒フェード。PauseMenu/SettingsScreenより後、
 	// Hud::End()の直前 -- 遷移中は本当に最前面が真っ黒になってほしいので。

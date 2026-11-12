@@ -17,6 +17,7 @@
 #include "menuSound.h"
 #include "horror.h"
 #include "gameStartText.h"
+#include "debugManager.h" // STEP08
 #include <cstdio>
 
 void LoadingScreen::Init()
@@ -36,6 +37,7 @@ void LoadingScreen::Init()
 	m_Steps.push_back({ []() { Manager::AddGameObject<SettingsScreen>(); }, "設定画面" });
 	m_Steps.push_back({ []() { Manager::AddGameObject<MenuSound>(); }, "メニュー効果音" });
 	m_Steps.push_back({ []() { Manager::AddGameObject<Horror>(); }, "ホラー演出" });
+	m_Steps.push_back({ []() { Manager::AddGameObject<DebugManager>(); }, "デバッグ機能" }); // STEP08
 	m_Steps.push_back({ []() {
 			// STEP02(stage2)-fix: explicit about stage 1's own start label --
 			// see GameStartText::m_Label's comment for why this needs to be

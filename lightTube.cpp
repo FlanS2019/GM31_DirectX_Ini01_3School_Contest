@@ -36,6 +36,11 @@ void LightTube::Uninit()
 	if (m_VertexShader) { m_VertexShader->Release(); m_VertexShader = nullptr; }
 	if (m_PixelShader) { m_PixelShader->Release(); m_PixelShader = nullptr; }
 	if (m_FlickerSE) { SoundManager::Unregister(m_FlickerSE); m_FlickerSE->Uninit(); }
+
+
+	// STEP: 基底クラスのUninit()を呼び、AddComponent()で
+	// 追加したComponent(ModelRenderer/Audio等)の解放漏れを防ぐ。
+	GameObject::Uninit();
 }
 
 void LightTube::SetFlicker(bool flicker)

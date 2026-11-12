@@ -18,6 +18,12 @@ private:
 
 	static float s_PauseAttenuation;
 
+	// STEP-fix(ホラー追加): 停電演出中にBGMを一時的に消すための倍率。
+	// s_PauseAttenuationとは別管理(ポーズ中はそちら、停電演出中はこちら、
+	// 両方が重なってもおかしくならないように)。bgmPlayer.h自体は一切触らず、
+	// このファイル(SoundManager)側だけで音量を絞る。
+	static float s_BgmDuck;
+
 public:
 	static void RegisterBgm(Audio* audio, float baseVolume = 1.0f);
 	static void RegisterSe(Audio* audio, float baseVolume = 1.0f);
@@ -26,4 +32,8 @@ public:
 	static void ApplyVolumes();
 
 	static void SetPauseAttenuation(float attenuation);
+
+	// STEP-fix(ホラー追加): duck=0.0でBGMを一時的に無音に、duck=1.0で元に
+	// 戻す。horror.cppの停電演出から呼ぶ。
+	static void SetBgmDuck(float duck);
 };

@@ -1,0 +1,11 @@
+# procedurally generated placeholder material -- see Item_Battery.obj
+# Worn/dull brass-copper tone -- reads as an old battery without clashing
+# with the ruins' muted palette (not a bright toy-battery color).
+newmtl Battery
+Ka 1.000000 1.000000 1.000000
+Kd 0.420000 0.300000 0.140000
+Ks 0.200000 0.180000 0.120000
+Ke 0.020000 0.015000 0.008000
+Ns 35.000000
+d 1.000000
+illum 2

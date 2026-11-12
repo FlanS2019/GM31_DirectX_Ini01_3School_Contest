@@ -427,7 +427,9 @@ void Renderer::Begin()
 
 void Renderer::End()
 {
-	m_SwapChain->Present( 1, 0 );
+	// STEP07(仕様書7): 設定の垂直同期(VSync)トグル。OFFの時は
+	// SyncInterval=0(テアリングを許容してすぐにPresent)。
+	m_SwapChain->Present( GameSettings::GetVSync() ? 1 : 0, 0 );
 
 #if _DEBUG
 	// デバッグ用:直近1秒あたりに実際にPresent()された回数からFPSを算出する。

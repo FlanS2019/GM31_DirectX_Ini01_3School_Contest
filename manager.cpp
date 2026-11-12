@@ -10,6 +10,7 @@
 #include "result.h"
 #include "Game.h"
 #include "gameSettings.h"
+#include "debugManager.h" // STEP08
 #include "splash.h" // STEP40
 #include <cmath> // STEP51: tanf/atanf for the culling cone
 
@@ -78,6 +79,14 @@ float Manager::m_FadeInTimer = 0.0f;     // STEP37
 float Manager::m_FadeInDuration = 0.0f;  // STEP37
 bool Manager::m_Paused = false;
 
+// STEP08(仕様書13.3): デバッグパネルを開いている間はPauseMenuと同じように
+// ゲームロジックを完全に止める(m_PausedとのOR)。DebugManager自体は
+// m_Pausedを書き換えない(PauseMenuとの状態衝突を避ける)。
+bool Manager::IsPaused()
+{
+	return m_Paused || DebugManager::IsOpen();
+}
+
 void Manager::Init()
 {
 	// STEP24: アプリ起動時に一度だけ -- settings.iniの読み込みを試みる。
@@ -91,7 +100,6 @@ void Manager::Init()
 	// STEP40: 起動直後はいきなりTitleではなく、制作者ロゴスプラッシュ(Splash)を持つ。
 	// SplashはSplashLogo::Update()内で自分でChangeScene<Title>()を呼ぶ(splashLogo.cpp参照)。
 	ChangeScene<Splash>();
-	ChangeScene<result>();
 }
 
 void Manager::Uninit()
@@ -134,7 +142,7 @@ void Manager::Update()
 	// 止める」に対応。
 	for (GameObject* gameObject : g_GameObject)
 	{
-		if (gameObject->GetActive() && (!m_Paused || gameObject->UpdatesWhilePaused()))
+		if (gameObject->GetActive() && (!IsPaused() || gameObject->UpdatesWhilePaused()))
 		{
 			gameObject->Update();
 		}
@@ -289,9 +297,16 @@ void Manager::Draw()
 		}
 	}
 
+	// STEP07(仕様書7): 設定の「FPS表示」がONのときのみ画面左上にFPSを表示する。
+	// デバッグビルドではこれまでと同じく設定に関わらず常に表示する(従来の挙動を維持)。
+	// 他のHud/メニュー描画がすべて終わった後、Renderer::End()の直前に描くことで
+	// 常に最前面に乗る。
 #if _DEBUG
-	// デバッグ用:実際のFPSを画面左上に表示する。他のHud/メニュー描画が
-	// すべて終わった後、Renderer::End()の直前に描くことで常に最前面に乗る。
+	bool showFps = true;
+#else
+	bool showFps = GameSettings::GetShowFps();
+#endif
+	if (showFps)
 	{
 		char fpsBuf[32];
 		sprintf_s(fpsBuf, "FPS: %.1f", Renderer::GetFps());
@@ -299,7 +314,6 @@ void Manager::Draw()
 		Hud::DrawText(fpsBuf, 12.0f, 8.0f, 20.0f, false);
 		Hud::End();
 	}
-#endif
 
 	Renderer::End();
 }

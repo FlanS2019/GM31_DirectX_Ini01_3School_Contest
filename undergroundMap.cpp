@@ -1,5 +1,6 @@
 //undergroundMap.cpp
 #include "main.h"
+#include <cmath>
 #include "undergroundMap.h"
 #include "manager.h"
 #include "box.h"
@@ -283,10 +284,21 @@ namespace
 	// SpawnGridLeaningPallet's propped-against-a-wall pose) -- matches
 	// Map.cpp's SpawnFlatPallet: rotation/pitch/roll all stay at 0 (the
 	// model's own resting pose), yRotation just spins it in place.
+	// STEP: Map.cppのSpawnFlatPalletと同じピボット補正を適用する --
+	// WoodenPallet_Broken2.objはローカルXが約2.99オフセットされており、
+	// 平に寝かせるこの姿(pitch=0)では回転で吸収されず、指定したセルから
+	// 最大約3ユニットズレて隣のセルの壁に食い込む(監査レポートが実際に
+	// この関数の呼び出しで検証済み)。Map.cppと同じ計算で打ち消す。
 	void SpawnGridFlatPallet(int col, int row, const Vector3& offset, float yRotation)
 	{
+		const float kLocalPivotOffsetX = 2.99f;
+		float c = cosf(yRotation), s = sinf(yRotation);
+		Vector3 worldPivotOffset(kLocalPivotOffsetX * c, 0.0f, -kLocalPivotOffsetX * s);
+
+		Vector3 floorPosition = GridCellCenter(col, row) + offset;
+
 		WoodenPallet* pallet = Manager::AddGameObject<WoodenPallet>();
-		pallet->SetPosition(GridCellCenter(col, row) + offset);
+		pallet->SetPosition(floorPosition - worldPivotOffset);
 		pallet->SetRotation({ 0.0f, yRotation, 0.0f });
 	}
 

@@ -10,6 +10,12 @@ using namespace DirectX;
 
 class GameObject
 {
+public:
+	// STEP: Managerがbase classのGameObject*越しに `delete gameObject;`
+	// している(manager.cpp)。仮想デストラクタが無いと、派生クラスの
+	// デストラクタ(および暗黙のメンバ解体)が呼ばれずに未定義動作になる。
+	virtual ~GameObject() {}
+
 protected: // サブクラスが扱えるように protected
 	bool m_Destroy = false;
 	int m_Layer = 1;
@@ -47,7 +53,7 @@ public:
 	void SetScale(const Vector3& scale) { m_Scale = scale; }
 	Vector3 GetScale() const { return m_Scale; }
 
-	void SetDestroy(bool destroy) { m_Destroy = true; }
+	void SetDestroy(bool destroy) { m_Destroy = destroy; }
 
 	// ライフサイクル
 	virtual void Init(){}

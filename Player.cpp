@@ -13,6 +13,7 @@
 #include "audio.h"
 #include "soundManager.h"
 #include "shadow.h"
+#include "failureManager.h" // STEP03
 
 Vector3 Player::s_SpawnPosition{ 0.0f, 0.0f, 0.0f }; // STEP01(stage2)
 
@@ -60,6 +61,11 @@ void Player::Uninit()
 	if (m_JumpSE) { m_JumpSE->Uninit(); }
 	if (m_WalkSE) { SoundManager::Unregister(m_WalkSE); m_WalkSE->Uninit(); }
 	if (m_PickupSE) { SoundManager::Unregister(m_PickupSE); m_PickupSE->Uninit(); }
+
+
+	// STEP: 基底クラスのUninit()を呼び、AddComponent()で
+	// 追加したComponent(ModelRenderer/Audio等)の解放漏れを防ぐ。
+	GameObject::Uninit();
 }
 
 // STEP21: called by Key::Update()/Item::Interact() on a successful pickup --
@@ -72,6 +78,19 @@ void Player::PlayPickupSE()
 
 void Player::Update()
 {
+	// STEP03 (懐中電灯バッテリー仕様書 6.2 step1): 失敗が発生している間は通常の
+	// プレイヤー操作を全て止める(「永遠の通路」本実装前の暫定措置 -- 詳細は
+	// failureManager.cpp参照)。歩きループSEが鳴りっぱなしにならないよう先に止めてからreturn。
+	if (FailureManager::IsActive())
+	{
+		if (m_WalkPlaying)
+		{
+			if (m_WalkSE) m_WalkSE->Stop();
+			m_WalkPlaying = false;
+		}
+		return;
+	}
+
 	// fixed-step dt (fine for a school-contest build; swap for a real delta time later)
 	float dt = 1.0f / 60.0f;
 
@@ -176,13 +195,18 @@ void Player::Update()
 	{
 		if (moving)
 		{
-			m_Velocity.x += moveDir.x * 15.0f * dt;
-			m_Velocity.z += moveDir.z * 15.0f * dt;
+			// STEP: currentAccel/currentMaxSpeed(スプリント倍率込みで算出済み)が
+			// 宣言されているのに使われておらず、加速と上限速度のキャップには
+			// 常に素のmaxSpeedが使われていたため、Shiftを押しても実質的に
+			// 移動速度が上がらなかった(監査レポート参照)。両方をここで使う
+			// ことで、スプリント時に実際に最高速度が伸びるようにする。
+			m_Velocity.x += moveDir.x * currentAccel * 15.0f * dt;
+			m_Velocity.z += moveDir.z * currentAccel * 15.0f * dt;
 
 			float currentSpeed = std::sqrt(m_Velocity.x * m_Velocity.x + m_Velocity.z * m_Velocity.z);
-			if (currentSpeed > maxSpeed * sprintMultiplier)
+			if (currentSpeed > currentMaxSpeed)
 			{
-				float inv = maxSpeed / currentSpeed;
+				float inv = currentMaxSpeed / currentSpeed;
 				m_Velocity.x *= inv;
 				m_Velocity.z *= inv;
 			}
@@ -227,6 +251,11 @@ void Player::Update()
 	//}
 
 	// tree collision
+	// STEP: directionを正規化せずに使っていたため、押し出しベクトルの
+	// 大きさがlength(木の中心からの距離)に比例して変わってしまい、
+	// 木の中心(length=0)に近いほど押し出す力がゼロに近づいてプレイヤーが
+	// 抜け出せなくなる可能性があった。方向を正規化してから
+	// 残り食い込み量(1-length)をかけるようにする。
 	auto trees = Manager::GetGameObjects<Tree>();
 	for (auto tree : trees)
 	{
@@ -234,8 +263,17 @@ void Player::Update()
 		float length = direction.length();
 		if (length < 1.0f)
 		{
-			Vector3 pushDir = direction * (1.0f - length);
-			m_Position -= pushDir;
+			if (length > 0.0001f)
+			{
+				Vector3 pushDir = direction * ((1.0f - length) / length);
+				m_Position -= pushDir;
+			}
+			else
+			{
+				// 木の中心とほぼ完全に重なっている -- 正規化できないので
+				// 固定方向で押し出す(スタック防止)。
+				m_Position -= Vector3(1.0f, 0.0f, 0.0f) * (1.0f - length);
+			}
 		}
 	}
 
@@ -258,8 +296,16 @@ void Player::Update()
 			Vector3 boxScale = box->GetScale();
 
 			const float skin = 0.05f;
+			// STEP: Box::Draw()はtranslateを(pos.x, pos.y - scale.y, pos.z)に
+			// しており、見た目のY中心はpos.yそのものではない(box.h
+			// GetCollisionCenterY()参照)。Doorのように自前のDraw()で別の
+			// 慣習を使うサブクラスもあるため、boxPosition.yをそのまま使わず
+			// 各クラスが報告する実際の中心Yを使う(以前はpos.y中心の対称範囲を
+			// 使っていたため、Map.cpp/undergroundMap.cppで既に配置済みの
+			// 全てのBoxが当たり判定だけ1 scale.y分Y方向にズレていた)。
+			float boxCenterY = box->GetCollisionCenterY();
 			if (boxPosition.x - boxScale.x - skin < m_Position.x && m_Position.x < boxPosition.x + boxScale.x + skin &&
-				boxPosition.y - boxScale.y - skin < m_Position.y && m_Position.y < boxPosition.y + boxScale.y + skin &&
+				boxCenterY - boxScale.y - skin < m_Position.y && m_Position.y < boxCenterY + boxScale.y + skin &&
 				boxPosition.z - boxScale.z - skin < m_Position.z && m_Position.z < boxPosition.z + boxScale.z + skin)
 			{
 				float penX = boxScale.x - std::fabs(m_Position.x - boxPosition.x);

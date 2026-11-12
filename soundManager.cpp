@@ -7,12 +7,13 @@
 std::vector<SoundManager::Entry> SoundManager::s_BgmEntries;
 std::vector<SoundManager::Entry> SoundManager::s_SeEntries;
 float SoundManager::s_PauseAttenuation = 1.0f;
+float SoundManager::s_BgmDuck = 1.0f; // STEP-fix(ホラー追加)
 
 void SoundManager::RegisterBgm(Audio* audio, float baseVolume)
 {
 	if (!audio) return;
 	s_BgmEntries.push_back({ audio, baseVolume });
-	audio->SetVolume(baseVolume * GameSettings::GetBgmVolume());
+	audio->SetVolume(baseVolume * GameSettings::GetBgmVolume() * s_BgmDuck); // STEP-fix(ホラー追加)
 }
 
 void SoundManager::RegisterSe(Audio* audio, float baseVolume)
@@ -33,7 +34,7 @@ void SoundManager::Unregister(Audio* audio)
 
 void SoundManager::ApplyVolumes()
 {
-	float bgmVolume = GameSettings::GetBgmVolume();
+	float bgmVolume = GameSettings::GetBgmVolume() * s_BgmDuck; // STEP-fix(ホラー追加)
 	for (auto& entry : s_BgmEntries)
 	{
 		if (entry.audio) entry.audio->SetVolume(entry.baseVolume * bgmVolume);
@@ -49,5 +50,11 @@ void SoundManager::ApplyVolumes()
 void SoundManager::SetPauseAttenuation(float attenuation)
 {
 	s_PauseAttenuation = attenuation;
+	ApplyVolumes();
+}
+
+void SoundManager::SetBgmDuck(float duck)
+{
+	s_BgmDuck = duck;
 	ApplyVolumes();
 }

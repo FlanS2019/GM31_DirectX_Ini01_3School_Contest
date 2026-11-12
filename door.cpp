@@ -4,6 +4,7 @@
 #include "manager.h"
 #include "Input.h"
 #include "result.h"
+#include "gameSettings.h" // STEP: SetStageCleared() moved here from result.cpp
 #include "interact.h"
 #include "renderer.h"
 #include "modelRenderer.h"
@@ -83,6 +84,11 @@ void Door::Uninit()
 	if (m_VertexShader) { m_VertexShader->Release(); m_VertexShader = nullptr; }
 	if (m_PixelShader) { m_PixelShader->Release(); m_PixelShader = nullptr; }
 	if (m_OpenSE) { SoundManager::Unregister(m_OpenSE); m_OpenSE->Uninit(); }
+
+
+	// STEP: 基底クラスのUninit()を呼び、AddComponent()で
+	// 追加したComponent(ModelRenderer/Audio等)の解放漏れを防ぐ。
+	GameObject::Uninit();
 }
 
 void Door::Update()
@@ -96,6 +102,12 @@ void Door::Update()
 	if (m_IsExit && !m_ClearTriggered && m_OpenT >= 1.0f)
 	{
 		m_ClearTriggered = true;
+
+		// STEP: 以前はresult::Init()側がどの扉から来たかに関係なく常に
+		// SetStageCleared(0)を呼んでいた。扉の方で自分のステージ番号を
+		// 記録するようにする(result.cppからは削除 -- 下記参照)。
+		GameSettings::SetStageCleared(m_ExitStageIndex);
+
 		Manager::ChangeScene<result>(0.5f);
 	}
 
@@ -114,6 +126,9 @@ void Door::Update()
 	// locked door, not just this one. TEMPORARY debug convenience, not
 	// spec content -- easy to strip later (this whole block, plus
 	// m_DebugKeyHoldTime in door.h).
+	// STEP: _DEBUGで囲んでいなかったため製品版でも有効なままだった
+	// (しかも最終扉を含むどの施錠ドアでも効いてしまう -- 監査レポート参照)。
+#if _DEBUG
 	if (m_RequiredKeyId >= 0)
 	{
 		Player* player = Manager::GetGameObject<Player>();
@@ -142,6 +157,7 @@ void Door::Update()
 			m_DebugKeyHoldTime = 0.0f;
 		}
 	}
+#endif
 }
 
 void Door::Draw()

@@ -7,6 +7,7 @@
 #include "soundManager.h"
 #include "title.h"
 #include "menuSound.h" 
+#include "debugManager.h" // STEP08
 
 namespace
 {
@@ -73,7 +74,14 @@ void PauseMenu::Update()
 
 	if (m_State == State::Closed)
 	{
-		if (Input::GetKeyTrigger(VK_ESCAPE))
+		// STEP: 「タイトルへ戻る」確定直後は m_State==Closed になるが、
+		// ChangeScene<Title>(0.4f) のフェードが完了するまでの0.4秒間は
+		// まだこのシーンのまま(監査レポート参照)。この間にEscapeを押すと
+		// 以前はシーン切替途中にポーズメニューが再表示されてしまっていた。
+		// Manager::IsChangingScene()でガードする。
+		// STEP08: DebugManagerが開いている間はPauseMenuを開かせない
+		// (マウスキャプチャの制御がぶつからないように -- debugManager.cpp側にも同様のガードがある)。
+		if (Input::GetKeyTrigger(VK_ESCAPE) && !Manager::IsChangingScene() && !DebugManager::IsOpen())
 		{
 			Open();
 		}

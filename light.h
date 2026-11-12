@@ -23,6 +23,20 @@ private:
 	DWORD m_FlickerLastMs = 0;
 
 	bool m_FlashlightOn = false;
+
+	// STEP01～03 (懐中電灯バッテリー仕様書 6章): 点灯中のみ消費。
+	// 0%に達するとm_BatteryDeadが一方向ラッチ(6.1「再点灯できない」)し、
+	// AddBattery()でも解除しない -- 0%に達した時点で失敗が確定している前提。
+	float m_BatteryPercent = 100.0f; // 0..100
+	bool m_BatteryDead = false;
+	DWORD m_BatteryLastMs = 0; // m_FlickerLastMsと同じ理屈(FPS非依存の実時間dt)。バッテリー消費・
+	                            // 低残量パルス両方で共有するが、m_FlickerActive系とは別に管理する。
+
+	// STEP01: 残量が少ない間、懐中電灯自体の光量を滑らかにパルスさせる
+	// (停電演出用のm_FlickerActive/m_FlickerOnとは別系統 -- 混線させないため)。
+	float m_FlashlightLowBatteryScale = 1.0f;
+	float m_LowBatteryPulseTimer = 0.0f;
+
 	float m_FlashlightRange = 14.0f;
 	float m_FlashlightInnerCos = 0.93f; // full brightness inside this cone (~22 deg half-angle)
 	float m_FlashlightOuterCos = 0.82f; // fades to 0 by this cone's edge (~35 deg half-angle)
@@ -53,6 +67,11 @@ public:
 	void SetFlashlight(bool on) { m_FlashlightOn = on; }
 	void ToggleFlashlight() { m_FlashlightOn = !m_FlashlightOn; }
 	bool IsFlashlightOn() const { return m_FlashlightOn; }
+
+	// STEP01～03 (懐中電灯バッテリー)
+	float GetBatteryPercent() const { return m_BatteryPercent; } // 0..100
+	bool IsBatteryDead() const { return m_BatteryDead; }
+	void AddBattery(float percent); // 電池アイテム取得時に呼ぶ(batteryItem.cpp参照)
 
 	void SetBrightness01(float brightness01);
 };

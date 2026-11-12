@@ -13,7 +13,8 @@ private:
 	bool m_Grounded = true;
 	float m_MoveAnimetion = 0.0f;
 	float m_CameraZ = 0.0f;
-	class Transform* m_Transform = nullptr;
+	// STEP: m_Transform was unused dead code (transform.h is fully
+	// commented out and nothing ever assigned/read this pointer) -- removed.
 	class Audio* m_JumpSE = nullptr;
 
 	class Audio* m_WalkSE = nullptr;

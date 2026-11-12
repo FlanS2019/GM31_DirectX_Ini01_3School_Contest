@@ -4,7 +4,9 @@
 #include "camera.h"
 #include "Input.h"
 #include "gameSettings.h"
+#include "failureManager.h"
 #include <cstdlib>
+#include <cmath>
 
 namespace
 {
@@ -29,6 +31,16 @@ namespace
 	const float kBrightnessScaleMin = 0.7f;
 	const float kBrightnessScaleMax = 1.3f;
 
+	// STEP02 (懐中電灯バッテリー仕様書 6.3章): 点灯続けた場合の消費速度。
+	// 100%から連続点灯で約150秒(2分半)で残量0になる計算。実際のプレイ感
+	// を見ながら調整する前提の仮値。
+	const float kBatteryDrainPercentPerSecond = 0.7f;
+
+	// STEP01: この残量%以下で低残量パルス(光量低下)を開始する。
+	const float kLowBatteryPulseThreshold = 20.0f;
+	const float kLowBatteryPulseMin = 0.35f; // パルスの最暗点で元の最大35%まで暗くなる
+	const float kLowBatteryPulseSpeed = 6.0f; // rad/秒 (約1Hz弱)
+
 	float RandomRange(float lo, float hi)
 	{
 		return lo + (hi - lo) * (float(rand()) / float(RAND_MAX));
@@ -52,8 +64,16 @@ void Light::SetBrightness01(float brightness01)
 
 void Light::Update()
 {
-	// SPEC STEP5: "FキーでON/OFF".
-	if (Input::GetKeyTrigger('F'))
+	// STEP01～03 (懐中電灯バッテリー): Update()呼び出し間隔に依存しない
+	// 実測のdt。m_FlickerActive用のdt計算と同じ考え方(FPS非依存にするため)で、
+	// バッテリー消費・低残量パルスの両方で使う。
+	DWORD batteryNowMs = timeGetTime();
+	float batteryDt = (m_BatteryLastMs == 0) ? (1.0f / 60.0f) : (batteryNowMs - m_BatteryLastMs) / 1000.0f;
+	m_BatteryLastMs = batteryNowMs;
+	if (batteryDt > 0.25f) batteryDt = 0.25f;
+
+	// SPEC STEP5: "FキーでON/OFF". STEP03: バッテリー切れ後は再点灯できない(仕様書6.1)。
+	if (Input::GetKeyTrigger('F') && !m_BatteryDead)
 	{
 		ToggleFlashlight();
 	}
@@ -103,6 +123,40 @@ void Light::Update()
 	if (m_FlashlightOn)
 	{
 		UpdateFlashlightAim();
+
+		// STEP02: 点灯中のみ消費する(仕様書6.1)。
+		if (!m_BatteryDead && m_BatteryPercent > 0.0f)
+		{
+			m_BatteryPercent -= kBatteryDrainPercentPerSecond * batteryDt;
+			if (m_BatteryPercent <= 0.0f)
+			{
+				m_BatteryPercent = 0.0f;
+				m_BatteryDead = true;
+				m_FlashlightOn = false;
+
+				// STEP03: 「永遠の通路」の本実装はSTEP09～11(地下探索)で追加予定。
+				// 現時点ではFailureManager側の暫定失敗処理(failureManager.cpp参照)につなぐだけ。
+				FailureManager::TriggerFailure("懐中電灯のバッテリーが切れた...");
+			}
+		}
+
+		// STEP01: 残量が少ない間、光量を滑らかにパルスさせて危機を伝える(仕様書6.1)。
+		if (!m_BatteryDead && m_BatteryPercent > 0.0f && m_BatteryPercent <= kLowBatteryPulseThreshold)
+		{
+			m_LowBatteryPulseTimer += batteryDt;
+			float s = 0.5f + 0.5f * sinf(m_LowBatteryPulseTimer * kLowBatteryPulseSpeed);
+			m_FlashlightLowBatteryScale = kLowBatteryPulseMin + (1.0f - kLowBatteryPulseMin) * s;
+		}
+		else
+		{
+			m_FlashlightLowBatteryScale = 1.0f;
+			m_LowBatteryPulseTimer = 0.0f;
+		}
+	}
+	else
+	{
+		m_FlashlightLowBatteryScale = 1.0f;
+		m_LowBatteryPulseTimer = 0.0f;
 	}
 
 	Push();
@@ -145,9 +199,9 @@ void Light::Push()
 		// 周囲のAmbientにも同じスケールをかけて一貫させる。
 		light.Ambient = XMFLOAT4(m_Ambient.x * m_BrightnessScale, m_Ambient.y * m_BrightnessScale, m_Ambient.z * m_BrightnessScale, m_Ambient.w);
 		light.Diffuse = XMFLOAT4(
-			m_FlashlightDiffuse.x * m_FlashlightIntensityScale * m_BrightnessScale,
-			m_FlashlightDiffuse.y * m_FlashlightIntensityScale * m_BrightnessScale,
-			m_FlashlightDiffuse.z * m_FlashlightIntensityScale * m_BrightnessScale,
+			m_FlashlightDiffuse.x * m_FlashlightIntensityScale * m_BrightnessScale * m_FlashlightLowBatteryScale,
+			m_FlashlightDiffuse.y * m_FlashlightIntensityScale * m_BrightnessScale * m_FlashlightLowBatteryScale,
+			m_FlashlightDiffuse.z * m_FlashlightIntensityScale * m_BrightnessScale * m_FlashlightLowBatteryScale,
 			1.0f);
 		light.SpotParams = XMFLOAT4(m_FlashlightInnerCos, m_FlashlightOuterCos, m_FlashlightRange, 0.0f);
 	}
@@ -168,4 +222,15 @@ void Light::StopFlicker()
 {
 	m_FlickerActive = false;
 	m_FlickerOn = true;
+}
+
+void Light::AddBattery(float percent)
+{
+	// STEP02: 電池アイテム取得時の回復。m_BatteryDead(0%ラッチ)は仕様書6.1
+	// 「残量0%になると...再点灯できない」に従い、ここでは解除しない
+	// (0%に達した時点で失敗が確定している前提のため)。
+	if (percent <= 0.0f) return;
+
+	m_BatteryPercent += percent;
+	if (m_BatteryPercent > 100.0f) m_BatteryPercent = 100.0f;
 }

@@ -197,10 +197,24 @@ bool Audio::LoadMp3(const char* FileName, WAVEFORMATEX& outWfx)
 
 void Audio::Uninit()
 {
-	m_SourceVoice->Stop();
-	m_SourceVoice->DestroyVoice();
+	// STEP: Audio は Component として GameObject::m_Components に入っているため、
+	// GameObject::Uninit()側のループでも自動的に Uninit()+delete が呼ばれる。
+	// Player/Door/Horror/LightTube などは SoundManager::Unregister() を挟みたい
+	// 都合でこの Uninit() を自前で先に呼んでおり、その後 GameObject::Uninit() が
+	// もう一度同じインスタンスに対して Uninit() を呼ぶ(2回目)。元のコードは
+	// m_SourceVoice が非nullptr前提で書かれていたため、2回目の呼び出しで
+	// 既に破棄済みの m_SourceVoice に触れてクラッシュしていた(ステージ選択/
+	// 操作説明画面などで背景シーン切り替え時に発覚)。nullptrチェックを入れて
+	// 複数回呼ばれても安全(冪等)にする。
+	if (m_SourceVoice)
+	{
+		m_SourceVoice->Stop();
+		m_SourceVoice->DestroyVoice();
+		m_SourceVoice = nullptr;
+	}
 
 	delete[] m_SoundData;
+	m_SoundData = nullptr;
 }
 
 void Audio::Stop()

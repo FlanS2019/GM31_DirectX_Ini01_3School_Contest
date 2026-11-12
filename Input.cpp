@@ -61,8 +61,30 @@ void Input::Update()
 		POINT p;
 		GetCursorPos(&p);
 		ScreenToClient(hwnd, &p);
-		m_MouseX = p.x;
-		m_MouseY = p.y;
+
+		// STEP: フルスクリーン時はウィンドウがモニターの実解像度まで
+		// 広がるが、D3D11のレンダリング/UIの当たり判定は常にSCREEN_WIDTH x
+		// SCREEN_HEIGHT(1920x1080)の論理座標で行われている(スワップチェーン
+		// 自体はリサイズされず、表示時に引き伸ばされているだけ -- renderer.cpp
+		// 参照)。実クライアント領域のサイズで正規化してから論理座標へ変換
+		// することで、モニター解像度に関係なくマウスの当たり判定を
+		// 見た目の位置と一致させる(ウィンドウモードではクライアント領域が
+		// 元々1920x1080なので、この変換は実質倍率1.0で影響なし)。
+		RECT clientRect{};
+		GetClientRect(hwnd, &clientRect);
+		int clientW = clientRect.right - clientRect.left;
+		int clientH = clientRect.bottom - clientRect.top;
+
+		if (clientW > 0 && clientH > 0)
+		{
+			m_MouseX = (int)((long long)p.x * SCREEN_WIDTH / clientW);
+			m_MouseY = (int)((long long)p.y * SCREEN_HEIGHT / clientH);
+		}
+		else
+		{
+			m_MouseX = p.x;
+			m_MouseY = p.y;
+		}
 
 		m_MouseLeftDownPrev = m_MouseLeftDown;
 		m_MouseLeftDown = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;

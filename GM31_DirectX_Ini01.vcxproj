@@ -149,6 +149,12 @@
     <ClCompile Include="howToPlayMenu.cpp" />
     <ClCompile Include="hud.cpp" />
     <ClCompile Include="horror.cpp" />
+    <ClCompile Include="batteryItem.cpp" />
+    <ClCompile Include="failureManager.cpp" />
+    <ClCompile Include="intro.cpp" />
+    <ClCompile Include="introText.cpp" />
+    <ClCompile Include="debugManager.cpp" />
+    <ClCompile Include="distantFigure.cpp" />
     <ClCompile Include="Input.cpp" />
     <ClCompile Include="interact.cpp" />
     <ClCompile Include="interactable.cpp" />
@@ -220,6 +226,12 @@
     <ClInclude Include="howToPlayMenu.h" />
     <ClInclude Include="hud.h" />
     <ClInclude Include="horror.h" />
+    <ClInclude Include="batteryItem.h" />
+    <ClInclude Include="failureManager.h" />
+    <ClInclude Include="intro.h" />
+    <ClInclude Include="introText.h" />
+    <ClInclude Include="debugManager.h" />
+    <ClInclude Include="distantFigure.h" />
     <ClInclude Include="Input.h" />
     <ClInclude Include="interact.h" />
     <ClInclude Include="interactable.h" />

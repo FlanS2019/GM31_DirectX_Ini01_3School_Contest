@@ -6,7 +6,9 @@
 #include "player.h"
 #include "manager.h"
 #include "Input.h"
-#include "interact.h" 
+#include "interact.h"
+#include <cassert>
+
 void Switch::Init()
 {
 	m_Scale = { 0.5f, 0.4f, 0.5f };
@@ -23,6 +25,11 @@ void Switch::Uninit()
 	if (m_VertexLayout) { m_VertexLayout->Release(); m_VertexLayout = nullptr; }
 	if (m_VertexShader) { m_VertexShader->Release(); m_VertexShader = nullptr; }
 	if (m_PixelShader) { m_PixelShader->Release(); m_PixelShader = nullptr; }
+
+
+	// STEP: 基底クラスのUninit()を呼び、AddComponent()で
+	// 追加したComponent(ModelRenderer/Audio等)の解放漏れを防ぐ。
+	GameObject::Uninit();
 }
 
 void Switch::Update()
@@ -32,6 +39,12 @@ void Switch::Update()
 
 void Switch::Interact()
 {
+	// STEP: SetTargetDoor()を呼び忘れると、CanInteract()はtrueのままで
+	// 「E 操作」の表示は出続けるのに、ここでは毎回何もせず抜けてしまう
+	// (過去に実際に起きたバグ -- Map.cpp STEP18のコメント参照)。
+	// デバッグ版では即座に気づけるようassertで落とす。
+	assert(m_TargetDoor && "Switch: SetTargetDoor() was never called -- E prompt would show forever but do nothing");
+
 	if (m_Used || !m_TargetDoor) return;
 
 	m_TargetDoor->Open();

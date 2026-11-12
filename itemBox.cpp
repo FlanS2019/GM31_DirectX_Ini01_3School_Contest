@@ -6,6 +6,7 @@
 #include "manager.h"
 #include "interact.h"
 #include "horror.h" // STEP15: TriggerJumpScare() on open
+#include <cassert>
 
 void ItemBox::Init()
 {
@@ -29,6 +30,11 @@ void ItemBox::Uninit()
 	if (m_VertexLayout) { m_VertexLayout->Release(); m_VertexLayout = nullptr; }
 	if (m_VertexShader) { m_VertexShader->Release(); m_VertexShader = nullptr; }
 	if (m_PixelShader) { m_PixelShader->Release(); m_PixelShader = nullptr; }
+
+
+	// STEP: 基底クラスのUninit()を呼び、AddComponent()で
+	// 追加したComponent(ModelRenderer/Audio等)の解放漏れを防ぐ。
+	GameObject::Uninit();
 }
 
 void ItemBox::Update()
@@ -74,6 +80,11 @@ void ItemBox::Interact()
 		{
 			if (id >= 0) player->RemoveKey(id);
 		}
+
+		// STEP: SetFinalKeyId()を呼び忘れた場合、アイテムだけ消費されて
+		// 鍵が一切もらえない恒久的なソフトロックになる(監査レポート参照)。
+		// デバッグ版では即座に気づけるようassertで落とす。
+		assert(m_FinalKeyId >= 0 && "ItemBox: SetFinalKeyId() was never called -- Interact() would consume items but grant no key");
 
 		if (m_FinalKeyId >= 0)
 			player->AddKey(m_FinalKeyId);
