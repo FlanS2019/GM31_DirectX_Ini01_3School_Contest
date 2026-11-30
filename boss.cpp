@@ -11,6 +11,7 @@
 #include "battleHud.h"
 #include "gameTime.h"
 #include "battle.h"
+#include "light.h"
 #include <cmath>
 
 using namespace Combat;
@@ -36,6 +37,20 @@ namespace
 	const float kChargeMaxDash = 1.1f;
 	const float kChargeRecover = 0.9f;
 
+	// フェーズ2(STEP08)
+	const float kPhase2Speed = 1.2f;         // 攻撃速度の倍率
+	const float kPhase2MoveSpeed = 1.25f;
+	const float kPhaseShiftDuration = 2.4f;
+	const float kPhaseShiftDark = 0.45f;     // 画面が暗くなる
+	const float kPhaseShiftRoar = 0.80f;     // 咆哮
+	const float kPhaseShiftRoarEnd = 2.1f;
+
+	// 大技の衝撃波
+	const float kRingSpeed = 11.0f;
+	const float kRingMaxRadius = 11.0f;
+	const float kRingTimes[3] = { 1.28f, 1.62f, 1.96f }; // 攻撃開始からの時間(1つ目は叩きつけと同時)
+	const float kRingHalfWidth = 0.55f;
+
 	// ---- 攻撃データ(仕様書14.2) ----
 	struct BossWindow
 	{
@@ -51,7 +66,7 @@ namespace
 		float duration;
 		float trackUntil;   // ここまでプレイヤーの方へ向き直る(以降は向きを固定 = 横に避けられる)
 		int windowCount;
-		BossWindow windows[3];
+		BossWindow windows[5];
 		float glintTime;    // 危険な攻撃の前に刃が赤く光る(負数なら無し)
 		float impactTime;   // 叩きつけの衝撃波(負数なら無し)
 		float lungeSpeed;
@@ -67,6 +82,11 @@ namespace
 		{ 2.90f, 0.35f, 3, { { 0.48f, 0.66f, 60.0f, 4.0f, false }, { 1.00f, 1.16f, 60.0f, 4.0f, false }, { 1.66f, 1.80f, 110.0f, 8.0f, true } }, 1.42f, 1.78f, 3.0f },
 		// Charge: 時間は突進の長さで変わるので、ここでは使わない
 		{ 0.0f, 0.0f, 0, { { 0, 0, 100.0f, 10.0f, true }, { 0, 0, 0, 0, false }, { 0, 0, 0, 0, false } }, kChargeGlint, -1.0f, 0.0f },
+		// Rage(フェーズ2): 横→逆横→横→逆横→振り下ろしの高速5連撃(仕様書14.2「怒り攻撃」)
+		{ 3.05f, 0.30f, 5, { { 0.33f, 0.48f, 45.0f, 3.0f, false }, { 0.69f, 0.84f, 45.0f, 3.0f, false }, { 1.05f, 1.20f, 45.0f, 3.0f, false },
+			{ 1.41f, 1.56f, 45.0f, 3.0f, false }, { 2.00f, 2.14f, 100.0f, 8.0f, true } }, 1.80f, 2.12f, 3.0f },
+		// Wide(フェーズ2): 大きく振りかぶって地面を叩き、衝撃波を3回広げる(仕様書14.2「大技: 距離を取る」)
+		{ 3.20f, 0.60f, 0, { { 0, 0, 0, 0, false }, { 0, 0, 0, 0, false }, { 0, 0, 0, 0, false } }, 0.80f, 1.28f, 0.0f },
 	};
 
 	BlockStyle MakeBossStyle()
@@ -264,6 +284,74 @@ namespace
 		return SampleBossKeys(keys, 6, t);
 	}
 
+	// フェーズ2移行: しゃがんで力をためる → 天を仰いで咆哮
+	BlockPose CrouchPose()
+	{
+		return MakePose(XMFLOAT3(0.45f, 0.0f, 0.0f), XMFLOAT3(0.30f, 0.0f, 0.0f),
+			XMFLOAT3(-0.40f, 0.0f, -0.40f), XMFLOAT3(-0.40f, 0.0f, 0.40f),
+			-0.70f, 0.60f, XMFLOAT3(2.10f, 0.0f, 0.0f), -0.40f);
+	}
+	BlockPose RoarPose()
+	{
+		return MakePose(XMFLOAT3(-0.35f, 0.0f, 0.0f), XMFLOAT3(-0.65f, 0.0f, 0.0f),
+			XMFLOAT3(-1.20f, 0.0f, -1.00f), XMFLOAT3(-1.20f, 0.0f, 1.00f),
+			-0.40f, 0.40f, XMFLOAT3(2.10f, 0.0f, 0.0f), -0.10f);
+	}
+	BlockPose WideRaise()
+	{
+		return MakePose(XMFLOAT3(-0.45f, 0.0f, 0.0f), XMFLOAT3(-0.40f, 0.0f, 0.0f),
+			XMFLOAT3(-3.00f, 0.20f, -0.20f), XMFLOAT3(-3.00f, -0.15f, 0.20f),
+			-0.35f, 0.35f, XMFLOAT3(3.14f, 0.0f, 0.0f), 0.05f);
+	}
+	BlockPose WideSlam()
+	{
+		return MakePose(XMFLOAT3(0.65f, 0.0f, 0.0f), XMFLOAT3(-0.40f, 0.0f, 0.0f),
+			XMFLOAT3(-1.40f, 0.20f, 0.0f), XMFLOAT3(-1.35f, -0.10f, 0.0f),
+			-0.90f, 0.60f, XMFLOAT3(3.0f, 0.0f, 0.0f), -0.42f, 0.25f);
+	}
+
+	BlockPose RagePose(float t)
+	{
+		static bool init = false;
+		static BossKey keys[14];
+		if (!init)
+		{
+			init = true;
+			keys[0] = { 0.00f, StancePose(), 0 };
+			keys[1] = { 0.30f, SlashWindup(), 1 };
+			keys[2] = { 0.48f, SlashEnd(), 0 };
+			keys[3] = { 0.66f, BackSlashWindup(), 1 };
+			keys[4] = { 0.84f, BackSlashEnd(), 0 };
+			keys[5] = { 1.02f, SlashWindup(), 1 };
+			keys[6] = { 1.20f, SlashEnd(), 0 };
+			keys[7] = { 1.38f, BackSlashWindup(), 1 };
+			keys[8] = { 1.56f, BackSlashEnd(), 0 };
+			keys[9] = { 1.85f, OverheadRaise(), 0 };
+			keys[10] = { 1.98f, OverheadHold(), 1 };
+			keys[11] = { 2.14f, OverheadSlam(), 0 };
+			keys[12] = { 2.70f, BlockPose::Lerp(OverheadSlam(), StancePose(), 0.15f), 0 };
+			keys[13] = { 3.05f, StancePose(), 0 };
+		}
+		return SampleBossKeys(keys, 14, t);
+	}
+
+	BlockPose WidePose(float t)
+	{
+		static bool init = false;
+		static BossKey keys[6];
+		if (!init)
+		{
+			init = true;
+			keys[0] = { 0.00f, StancePose(), 2 };
+			keys[1] = { 0.85f, WideRaise(), 0 };
+			keys[2] = { 1.15f, BlockPose::Lerp(WideRaise(), OverheadHold(), 0.3f), 1 };
+			keys[3] = { 1.30f, WideSlam(), 0 };
+			keys[4] = { 2.70f, BlockPose::Lerp(WideSlam(), StancePose(), 0.1f), 0 };
+			keys[5] = { 3.20f, StancePose(), 0 };
+		}
+		return SampleBossKeys(keys, 6, t);
+	}
+
 	BlockPose ComboPose(float t)
 	{
 		static bool init = false;
@@ -343,7 +431,9 @@ void Boss::FacePlayer(float dt, float turnSpeed)
 
 void Boss::Update()
 {
-	float dt = GameTime::Dt();
+	// 必殺技の間は時間が止まる(撃破された時だけは倒れる動きを続ける)
+	bool frozen = m_Frozen && m_State != State::Dead;
+	float dt = frozen ? 0.0f : GameTime::Dt();
 	m_Time += dt;
 	m_StateTime += dt;
 
@@ -370,6 +460,9 @@ void Boss::Update()
 			break;
 		case State::Flinch:
 			if (m_StateTime >= m_FlinchDuration) ChangeState(State::Idle);
+			break;
+		case State::PhaseShift:
+			UpdatePhaseShift(dt);
 			break;
 		case State::ParryStagger:
 			if (m_StateTime >= kParryStaggerDuration)
@@ -440,11 +533,19 @@ void Boss::Update()
 	{
 		// 攻撃準備中は刃が赤く光っていく(仕様書14.1「攻撃準備」をプレイヤーが読めるように)
 		const BossAttackDef& def = kAttackDefs[(int)m_AttackKind];
-		float firstStart = (m_AttackKind == AttackKind::Charge) ? kChargeWindup : def.windows[0].start;
+		float firstStart = (m_AttackKind == AttackKind::Charge) ? kChargeWindup
+			: (def.windowCount > 0 ? def.windows[0].start : def.impactTime);
 		float glow = SmoothStep01(m_AttackTime / firstStart);
-		if (m_AttackKind == AttackKind::Overhead || m_AttackKind == AttackKind::Charge) glow *= 1.6f;
+		if (m_AttackKind == AttackKind::Overhead || m_AttackKind == AttackKind::Charge || m_AttackKind == AttackKind::Wide) glow *= 1.6f;
 		style.bladeEdgeEmission = XMFLOAT3(style.bladeEdgeEmission.x + 0.8f * glow, style.bladeEdgeEmission.y + 0.10f * glow, style.bladeEdgeEmission.z + 0.04f * glow);
 		style.eyeEmission = XMFLOAT3(style.eyeEmission.x + 0.6f * glow, style.eyeEmission.y + 0.1f * glow, style.eyeEmission.z);
+	}
+	if (m_Phase2 && m_State != State::Dead)
+	{
+		// フェーズ2: 目と刃がより強く赤く光る
+		style.eyeEmission = XMFLOAT3(style.eyeEmission.x * 1.6f, style.eyeEmission.y * 1.2f, style.eyeEmission.z);
+		style.bladeEdgeEmission = XMFLOAT3(style.bladeEdgeEmission.x + 0.35f, style.bladeEdgeEmission.y + 0.03f, style.bladeEdgeEmission.z);
+		style.trim = XMFLOAT4(0.75f, 0.12f, 0.08f, 1.0f);
 	}
 	m_Model.SetStyle(style);
 
@@ -452,9 +553,23 @@ void Boss::Update()
 	m_Model.SetPose(m_Pose);
 	m_Model.UpdateMatrices();
 
-	if (m_State == State::Attack)
+	if (m_State == State::Attack && !frozen)
 	{
 		UpdateAttackAfterPose();
+	}
+
+	if (!m_TitleMode) UpdateRings();
+
+	// フェーズ2: 体から赤い火の粉が舞い上がる(仕様書15章「ボスの体にエフェクト」)
+	if (m_Phase2 && m_State != State::Dead && !frozen)
+	{
+		m_EmberTimer -= dt;
+		if (m_EmberTimer <= 0.0f)
+		{
+			m_EmberTimer = 0.06f;
+			EffectManager* effects = EffectManager::Get();
+			if (effects) effects->SpawnEmbers(FromXM(m_Model.GetChestPosition()), 1, 1.1f, SparkStyle::Damage);
+		}
 	}
 
 	m_PrevBladeBase = FromXM(m_Model.GetBladeBase());
@@ -480,6 +595,8 @@ void Boss::UpdateAI(float dt)
 	Vector3 forward(sinf(m_Yaw), 0.0f, cosf(m_Yaw));
 	Vector3 right(cosf(m_Yaw), 0.0f, -sinf(m_Yaw));
 	Vector3 move(0.0f, 0.0f, 0.0f);
+
+	float moveScale = m_Phase2 ? kPhase2MoveSpeed : 1.0f;
 
 	if (m_ActionCooldown > 0.0f || !canAttack)
 	{
@@ -512,12 +629,23 @@ void Boss::UpdateAI(float dt)
 	}
 	else if (dist <= kCloseRange)
 	{
-		// 近距離: 3種類から選ぶ。同じ技は3回続けない
+		// 近距離: 技を選ぶ。同じ技は3回続けない。フェーズ2では怒り攻撃と大技が加わる
 		AttackKind kind;
 		float r = RandomRange(0.0f, 1.0f);
-		if (r < 0.40f) kind = AttackKind::Slash;
-		else if (r < 0.75f) kind = AttackKind::Combo;
-		else kind = AttackKind::Overhead;
+		if (!m_Phase2)
+		{
+			if (r < 0.40f) kind = AttackKind::Slash;
+			else if (r < 0.75f) kind = AttackKind::Combo;
+			else kind = AttackKind::Overhead;
+		}
+		else
+		{
+			if (r < 0.18f) kind = AttackKind::Slash;
+			else if (r < 0.38f) kind = AttackKind::Combo;
+			else if (r < 0.52f) kind = AttackKind::Overhead;
+			else if (r < 0.82f) kind = AttackKind::Rage;
+			else kind = AttackKind::Wide;
+		}
 
 		if (kind == m_LastAttack && m_RepeatCount >= 1)
 		{
@@ -532,6 +660,12 @@ void Boss::UpdateAI(float dt)
 		StartAttack(AttackKind::Charge);
 		return;
 	}
+	else if (m_Phase2 && dist < 10.0f && RandomRange(0.0f, 1.0f) < 0.15f * dt * 4.0f)
+	{
+		// フェーズ2: 中距離からも大技を撃ってくる
+		StartAttack(AttackKind::Wide);
+		return;
+	}
 	else
 	{
 		// 接近
@@ -540,7 +674,7 @@ void Boss::UpdateAI(float dt)
 		speed = kApproachSpeed;
 	}
 
-	m_Position += move * (speed * dt);
+	m_Position += move * (speed * moveScale * dt);
 
 	float targetBlend = (speed > 0.0f) ? Saturate(speed / kApproachSpeed) : 0.0f;
 	m_MoveBlend += (targetBlend - m_MoveBlend) * Saturate(5.0f * dt);
@@ -557,8 +691,8 @@ void Boss::StartAttack(AttackKind kind)
 	m_AttackKind = kind;
 	m_AttackTime = 0.0f;
 	m_HitIdBase = s_NextHitId;
-	s_NextHitId += 3;
-	for (int i = 0; i < 3; i++)
+	s_NextHitId += kMaxWindows;
+	for (int i = 0; i < kMaxWindows; i++)
 	{
 		m_WindowDone[i] = false;
 		m_WindowSoundDone[i] = false;
@@ -572,7 +706,8 @@ void Boss::StartAttack(AttackKind kind)
 
 void Boss::UpdateAttack(float dt)
 {
-	m_AttackTime += dt;
+	// フェーズ2は攻撃速度が上がる(仕様書15章)
+	m_AttackTime += dt * (m_Phase2 ? kPhase2Speed : 1.0f);
 	float t = m_AttackTime;
 	Vector3 forward(sinf(m_Yaw), 0.0f, cosf(m_Yaw));
 
@@ -601,11 +736,12 @@ void Boss::UpdateAttack(float dt)
 		if (m_Dashing)
 		{
 			Vector3 before = m_Position;
-			m_Position += m_ChargeDir * (kChargeSpeed * dt);
+			float chargeSpeed = kChargeSpeed * (m_Phase2 ? 1.15f : 1.0f);
+			m_Position += m_ChargeDir * (chargeSpeed * dt);
 			m_Position.y = 0.0f;
 			Arena::ClampToArena(m_Position, kRadius);
 			Vector3 moved = m_Position - before;
-			bool blocked = moved.length() < kChargeSpeed * dt * 0.5f; // アリーナの端に着いた
+			bool blocked = moved.length() < chargeSpeed * dt * 0.5f; // アリーナの端に着いた
 
 			m_MoveBlend = 1.0f;
 			m_WalkPhase += dt * 9.0f;
@@ -632,7 +768,7 @@ void Boss::UpdateAttack(float dt)
 		if (m_DashEndTime >= 0.0f && t >= m_DashEndTime + kChargeRecover)
 		{
 			ChangeState(State::Idle);
-			m_ActionCooldown = RandomRange(0.6f, 1.2f);
+			m_ActionCooldown = RandomRange(0.6f, 1.2f) * (m_Phase2 ? 0.6f : 1.0f);
 			m_StrafeDir = (rand() % 2 == 0) ? 1.0f : -1.0f;
 		}
 		return;
@@ -665,7 +801,7 @@ void Boss::UpdateAttack(float dt)
 	if (t >= def.duration)
 	{
 		ChangeState(State::Idle);
-		m_ActionCooldown = RandomRange(0.7f, 1.5f);
+		m_ActionCooldown = RandomRange(0.7f, 1.5f) * (m_Phase2 ? 0.6f : 1.0f);
 		m_StrafeDir = (rand() % 2 == 0) ? 1.0f : -1.0f;
 	}
 }
@@ -726,6 +862,15 @@ void Boss::UpdateAttackAfterPose()
 	{
 		m_ImpactDone = true;
 		DoImpact();
+	}
+
+	// 大技: 叩きつけた場所から衝撃波を3回広げる
+	if (m_AttackKind == AttackKind::Wide)
+	{
+		for (int i = 0; i < kRingCount; i++)
+		{
+			if (!m_RingSpawned[i] && t >= kRingTimes[i]) SpawnRing(i);
+		}
 	}
 }
 
@@ -842,6 +987,20 @@ void Boss::DoImpact()
 	Vector3 ground(tip.x, 0.0f, tip.z);
 	if (tip.y > 1.5f) ground = m_Position + forward * 3.5f;
 
+	if (m_AttackKind == AttackKind::Wide)
+	{
+		// 大技: 衝撃波の中心を決めて、新しいリングの組を始める
+		m_RingCenter = ground;
+		m_RingHitIdBase = s_NextHitId;
+		s_NextHitId += kRingCount;
+		for (int i = 0; i < kRingCount; i++)
+		{
+			m_RingSpawned[i] = false;
+			m_RingHitDone[i] = false;
+			m_RingSpawnTime[i] = -1.0f;
+		}
+	}
+
 	EffectManager* effects = EffectManager::Get();
 	if (effects)
 	{
@@ -891,6 +1050,8 @@ BlockPose Boss::BuildAttackPose() const
 	case AttackKind::Slash:    return SlashPose(t);
 	case AttackKind::Overhead: return OverheadPose(t);
 	case AttackKind::Combo:    return ComboPose(t);
+	case AttackKind::Rage:     return RagePose(t);
+	case AttackKind::Wide:     return WidePose(t);
 	case AttackKind::Charge:
 	{
 		if (t < kChargeWindup)
@@ -933,6 +1094,18 @@ BlockPose Boss::BuildPose() const
 		BlockPose p = KneelPose();
 		p.body.z += sinf(m_Time * 30.0f) * 0.015f; // 震え
 		return p;
+	}
+	case State::PhaseShift:
+	{
+		float t = m_StateTime;
+		if (t < kPhaseShiftRoar)
+		{
+			return BlockPose::Lerp(StancePose(), CrouchPose(), SmoothStep01(t / 0.3f));
+		}
+		BlockPose roar = RoarPose();
+		roar.body.z += sinf(m_Time * 40.0f) * 0.02f; // 咆哮の震え
+		if (t < kPhaseShiftRoarEnd) return BlockPose::Lerp(CrouchPose(), roar, EaseOutCubic((t - kPhaseShiftRoar) / 0.2f));
+		return BlockPose::Lerp(roar, StancePose(), SmoothStep01((t - kPhaseShiftRoarEnd) / (kPhaseShiftDuration - kPhaseShiftRoarEnd)));
 	}
 	case State::ParryStagger:
 	{
@@ -1031,6 +1204,13 @@ bool Boss::TakeHit(const HitInfo& hit)
 		return true;
 	}
 
+	// HPが半分を切ったらフェーズ2へ(仕様書15章)
+	if (!m_Phase2 && m_Hp <= m_MaxHp * 0.5f)
+	{
+		StartPhaseShift();
+		return true;
+	}
+
 	if (m_State != State::Break)
 	{
 		m_Break -= hit.breakValue;
@@ -1094,6 +1274,170 @@ void Boss::Draw()
 		float pulse = 0.5f + 0.5f * sinf(m_Time * 10.0f);
 		flash = XMFLOAT3(0.18f * pulse, 0.03f * pulse, 0.0f);
 	}
+	else if (m_Phase2 && m_State != State::Dead)
+	{
+		// フェーズ2: 全身が赤く脈打つ
+		float pulse = 0.5f + 0.5f * sinf(m_Time * 5.0f);
+		flash = XMFLOAT3(0.06f + 0.06f * pulse, 0.005f, 0.0f);
+	}
 
 	m_Model.Draw(flash);
+}
+
+// ---------------------------------------------------------------------------
+// STEP08: フェーズ2への移行(仕様書15章)
+//   ボスが後退 → 画面が暗くなる → ボスの体にエフェクト → 咆哮 → カメラ振動 → PHASE 2開始
+// ---------------------------------------------------------------------------
+void Boss::StartPhaseShift()
+{
+	ChangeState(State::PhaseShift);
+	m_Dashing = false;
+	m_ShiftDarkDone = false;
+	m_ShiftRoarDone = false;
+	m_ShiftShakeTimer = 0.0f;
+	m_Break = m_MaxBreak;
+	m_RecoilTimer = 0.0f;
+
+	// 大きく後ろへ跳ぶ
+	m_Knockback = Vector3(-sinf(m_Yaw), 0.0f, -cosf(m_Yaw)) * 11.0f;
+
+	EffectManager* effects = EffectManager::Get();
+	if (effects) effects->SpawnDust(m_Position, 12, 1.0f);
+	BattleSound::PlayGlobal(BattleSe::BossFlinch, 0.5f, 1.2f);
+}
+
+void Boss::UpdatePhaseShift(float dt)
+{
+	float t = m_StateTime;
+	if (t > kPhaseShiftRoar) FacePlayer(dt, 3.0f);
+
+	if (!m_ShiftDarkDone && t >= kPhaseShiftDark)
+	{
+		m_ShiftDarkDone = true;
+		Light* light = Manager::GetGameObject<Light>();
+		if (light) light->SetBaseMood(0.38f, XMFLOAT3(1.0f, 0.55f, 0.50f));
+	}
+
+	if (!m_ShiftRoarDone && t >= kPhaseShiftRoar)
+	{
+		m_ShiftRoarDone = true;
+		m_Phase2 = true;
+
+		Camera* camera = Manager::GetGameObject<Camera>();
+		if (camera)
+		{
+			camera->AddShake(0.55f, 0.8f);
+			camera->AddFovKick(-0.10f);
+		}
+		BattleSound::PlayGlobal(BattleSe::Roar, 0.6f, 1.2f);
+		BattleSound::PlayGlobal(BattleSe::Impact, 0.5f, 1.0f);
+
+		EffectManager* effects = EffectManager::Get();
+		if (effects)
+		{
+			effects->SpawnShockwave(m_Position, 8.0f, true);
+			effects->SpawnEmbers(FromXM(m_Model.GetChestPosition()), 60, 1.6f, SparkStyle::Damage);
+		}
+		BattleHud::ShowNotice("PHASE 2", 1.8f);
+		BattleHud::FlashScreen(0.8f, 0.10f, 0.05f, 0.35f);
+
+		// 咆哮の風圧で近くのプレイヤーを押し返す
+		Player* player = Manager::GetGameObject<Player>();
+		if (player)
+		{
+			Vector3 p = player->GetPosition();
+			Vector3 dir(p.x - m_Position.x, 0.0f, p.z - m_Position.z);
+			float len = dir.length();
+			if (len < 7.0f && len > 0.001f) player->AddPush(dir * (1.0f / len) * 9.0f);
+		}
+	}
+
+	// 咆哮の間はカメラを揺らし続ける
+	if (m_ShiftRoarDone && t < kPhaseShiftRoarEnd)
+	{
+		m_ShiftShakeTimer -= dt;
+		if (m_ShiftShakeTimer <= 0.0f)
+		{
+			m_ShiftShakeTimer = 0.25f;
+			Camera* camera = Manager::GetGameObject<Camera>();
+			if (camera) camera->AddShake(0.28f, 0.3f);
+		}
+	}
+
+	if (t >= kPhaseShiftDuration)
+	{
+		ChangeState(State::Idle);
+		m_ActionCooldown = 0.3f;
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 大技の衝撃波(一定速度で広がるリング)。見た目(EffectManager)と同じ速さ・同じ時計で判定する
+// ---------------------------------------------------------------------------
+void Boss::SpawnRing(int index)
+{
+	if (index < 0 || index >= kRingCount) return;
+	m_RingSpawned[index] = true;
+	m_RingSpawnTime[index] = GameTime::Total();
+	m_RingHitDone[index] = false;
+
+	EffectManager* effects = EffectManager::Get();
+	if (effects)
+	{
+		effects->SpawnDangerRing(m_RingCenter, kRingSpeed, kRingMaxRadius, XMFLOAT3(1.0f, 0.30f, 0.12f));
+		if (index > 0) effects->SpawnDust(m_RingCenter, 6, 1.0f);
+	}
+	if (index > 0)
+	{
+		BattleSound::PlayGlobal(BattleSe::Impact, 0.8f + 0.1f * index, 0.8f);
+		Camera* camera = Manager::GetGameObject<Camera>();
+		if (camera) camera->AddShake(0.18f, 0.2f);
+	}
+}
+
+void Boss::UpdateRings()
+{
+	Player* player = Manager::GetGameObject<Player>();
+	if (!player) return;
+
+	Vector3 p = player->GetPosition();
+	float dx = p.x - m_RingCenter.x;
+	float dz = p.z - m_RingCenter.z;
+	float dist = sqrtf(dx * dx + dz * dz);
+
+	for (int i = 0; i < kRingCount; i++)
+	{
+		if (m_RingSpawnTime[i] < 0.0f || m_RingHitDone[i]) continue;
+		if (m_State == State::Dead)
+		{
+			m_RingSpawnTime[i] = -1.0f;
+			continue;
+		}
+
+		float radius = kRingSpeed * (GameTime::Total() - m_RingSpawnTime[i]);
+		if (radius > kRingMaxRadius)
+		{
+			m_RingSpawnTime[i] = -1.0f;
+			continue;
+		}
+
+		if (fabsf(dist - radius) <= kRingHalfWidth + Player::kRadius)
+		{
+			m_RingHitDone[i] = true;
+
+			Vector3 dir(dx, 0.0f, dz);
+			if (dist < 0.001f) dir = Vector3(sinf(m_Yaw), 0.0f, cosf(m_Yaw));
+			dir.normalize();
+
+			BossHitInfo info;
+			info.damage = 85.0f;
+			info.knockback = 7.0f;
+			info.direction = dir;
+			info.point = Vector3(p.x, 0.5f, p.z);
+			info.hitId = m_RingHitIdBase + i;
+			info.heavy = true;
+			// 衝撃波はパリィされてもボスは崩れない(遠くにいるため)
+			player->ReceiveBossAttack(info);
+		}
+	}
 }

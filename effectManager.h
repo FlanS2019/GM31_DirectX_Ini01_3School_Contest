@@ -76,6 +76,8 @@ private:
 		float width;
 		float lengthScale;
 		SparkStyle style;
+		float gravity;   // 1=普通に落ちる / 0=無重力 / マイナス=舞い上がる(火の粉)
+		float drag;
 	};
 
 	struct Debris
@@ -106,6 +108,8 @@ private:
 		float life;
 		float maxLife;
 		XMFLOAT3 color;
+		bool linear;   // true: 一定速度で広がる細いリング(ボスの大技。見た目と当たり判定を一致させる)
+		float speed;
 	};
 
 	struct Flash
@@ -140,6 +144,7 @@ private:
 
 	ID3D11BlendState* m_AdditiveBlend = nullptr;
 	ID3D11Buffer* m_RingBuffer = nullptr;    // 単位リング(三角形ストリップ)
+	ID3D11Buffer* m_ThinRingBuffer = nullptr; // 細い単位リング(大技の衝撃波)
 	ID3D11Buffer* m_DiscBuffer = nullptr;    // 単位円盤(丸影用、三角形リスト)
 	ID3D11Buffer* m_TrailBuffer = nullptr;   // 斬撃軌跡(毎フレーム書き換え)
 	int m_RingVertexCount = 0;
@@ -148,7 +153,7 @@ private:
 	static const int kTrailMaxVertices = 1024;
 
 	void CreateMeshes();
-	void DrawRing(const Vector3& center, float radius, const XMFLOAT4& color);
+	void DrawRing(const Vector3& center, float radius, const XMFLOAT4& color, bool thin = false);
 	void DrawDisc(const Vector3& center, float radius, const XMFLOAT4& color);
 	void DrawTrail(const SlashTrail& trail, float innerT, float outerT, float innerAlpha, float outerAlpha, const XMFLOAT3& color);
 	void BindCustomBuffer(ID3D11Buffer* buffer, D3D11_PRIMITIVE_TOPOLOGY topology);
@@ -168,6 +173,13 @@ public:
 	void SpawnImpactFlash(const Vector3& position, float size, bool heavy);
 	void SpawnColoredFlash(const Vector3& position, float size, const XMFLOAT3& color, float life);
 	void SpawnAfterImage(const BlockCharacter& model, const XMFLOAT3& color, float life);
+
+	// 火の粉: ゆっくり舞い上がる小さな火花(フェーズ2のボスの体・必殺技)
+	void SpawnEmbers(const Vector3& center, int count, float radius, SparkStyle style);
+	// 収束: 周りから一点に吸い込まれる光(必殺技の「武器にエネルギー集中」)
+	void SpawnConverge(const Vector3& target, int count, float radius, SparkStyle style);
+	// 一定速度で広がる危険なリング(ボスの大技)。ボス側の当たり判定と同じ速さにする
+	void SpawnDangerRing(const Vector3& center, float speed, float maxRadius, const XMFLOAT3& color);
 	void SpawnShockwave(const Vector3& groundPosition, float radius, bool heavy);
 	void SpawnDebris(const Vector3& position, int count, float power);
 	void SpawnDust(const Vector3& position, int count, float spread);

@@ -17,6 +17,16 @@ private:
 
 	float m_BrightnessScale = 1.0f;
 
+	// BLOCK BREAKER: 画面の雰囲気(暗さ+色味)。フェーズ2(仕様書15章「画面が暗くなる」)と
+	// 必殺技中に使う。base=ずっと続く雰囲気、override=一時的な上書き(必殺技など)
+	float m_BaseMood = 0.0f;
+	XMFLOAT3 m_BaseTint{ 1.0f, 1.0f, 1.0f };
+	bool m_OverrideActive = false;
+	float m_OverrideMood = 0.0f;
+	XMFLOAT3 m_OverrideTint{ 1.0f, 1.0f, 1.0f };
+	float m_Mood = 0.0f;
+	XMFLOAT3 m_Tint{ 1.0f, 1.0f, 1.0f };
+
 	void Push();
 
 public:
@@ -33,4 +43,11 @@ public:
 	void SetAmbient(const XMFLOAT4& ambient) { m_Ambient = ambient; }
 
 	void SetBrightness01(float brightness01);
+
+	// darkness: 0=通常, 1=かなり暗い。tint: 光の色(1,1,1で変化なし)
+	void SetBaseMood(float darkness, const XMFLOAT3& tint) { m_BaseMood = darkness; m_BaseTint = tint; }
+	void SetOverrideMood(bool active, float darkness = 0.0f, const XMFLOAT3& tint = XMFLOAT3(1.0f, 1.0f, 1.0f))
+	{
+		m_OverrideActive = active; m_OverrideMood = darkness; m_OverrideTint = tint;
+	}
 };

@@ -289,14 +289,16 @@ void SettingsScreen::DrawHowToPlayOverlay()
 	Hud::DrawText("操作説明", centerX, 200.0f, 45.0f, true);
 
 	// BLOCK BREAKER: 仕様書5.1の操作表
-	Hud::DrawText("WASD: 移動", centerX - 420.0f, 380.0f, 30.0f, true);
-	Hud::DrawText("マウス: カメラ", centerX + 420.0f, 380.0f, 30.0f, true);
-	Hud::DrawText("左クリック: 通常攻撃(3段コンボ)", centerX - 420.0f, 500.0f, 30.0f, true);
-	Hud::DrawText("右クリック: 強攻撃", centerX + 420.0f, 500.0f, 30.0f, true);
-	Hud::DrawText("Space: 回避(移動方向へ)", centerX - 420.0f, 620.0f, 30.0f, true);
-	Hud::DrawText("Shift: ガード", centerX + 420.0f, 620.0f, 30.0f, true);
-	Hud::DrawText("Tab / 中クリック: ロックオン切替", centerX - 420.0f, 740.0f, 30.0f, true);
-	Hud::DrawText("ESC: 一時停止", centerX + 420.0f, 740.0f, 30.0f, true);
+	Hud::DrawText("WASD: 移動", centerX - 420.0f, 330.0f, 30.0f, true);
+	Hud::DrawText("マウス: カメラ", centerX + 420.0f, 330.0f, 30.0f, true);
+	Hud::DrawText("左クリック: 通常攻撃(3段コンボ)", centerX - 420.0f, 430.0f, 30.0f, true);
+	Hud::DrawText("右クリック: 強攻撃", centerX + 420.0f, 430.0f, 30.0f, true);
+	Hud::DrawText("Space: 回避(移動方向へ)", centerX - 420.0f, 530.0f, 30.0f, true);
+	Hud::DrawText("Shift: ガード", centerX + 420.0f, 530.0f, 30.0f, true);
+	Hud::DrawText("Q: 武器スキル", centerX - 420.0f, 630.0f, 30.0f, true);
+	Hud::DrawText("R: 必殺技(ゲージMAX時)", centerX + 420.0f, 630.0f, 30.0f, true);
+	Hud::DrawText("Tab / 中クリック: ロックオン切替", centerX - 420.0f, 730.0f, 30.0f, true);
+	Hud::DrawText("ESC: 一時停止", centerX + 420.0f, 730.0f, 30.0f, true);
 	Hud::DrawText("攻撃が当たる直前にShiftでジャストパリィ!", centerX, 830.0f, 26.0f, true);
 
 	Hud::DrawText("[ESC / Enter / クリック] 閉じる", centerX, 900.0f, 26.0f, true);

@@ -5,7 +5,9 @@
 //  - STEP07: AI(d—l‘14.1)‚ÆUŒ‚(d—l‘14.2)
 //      ’Êía‚è(‰¡) / U‚è‰º‚ë‚µ(‘åƒ_ƒ[ƒWEÕŒ‚”g) / ˜A‘±UŒ‚(3˜AŒ‚) / “Ëi(—£‚ê‚Ä‚¢‚é)
 //    UŒ‚€”õ(U‚è‚©‚Ô‚è)¨UŒ‚¨UŒ‚Œãd’¼¨ƒvƒŒƒCƒ„[”F¯c‚ÌŒJ‚è•Ô‚µ
-// ƒtƒF[ƒY2(HP50%ˆÈ‰ºESTEP08)‚Í‚Ü‚¾B
+//  - STEP08: HP50%ˆÈ‰º‚ÅƒtƒF[ƒY2(d—l‘15Í)
+//      Œã‘Ş ¨ ‰æ–Ê‚ªˆÃ‚­‚È‚é ¨ ™ôšKEƒJƒƒ‰U“® ¨ ‘Ì‚ÉÔ‚¢ƒI[ƒ‰EUŒ‚‘¬“xã¸E‹Z‚ª‘‚¦‚é
+//      ’Ç‰Á‹Z: “{‚èUŒ‚(‚‘¬5˜AŒ‚) / ‘å‹Z(’n–Ê‚ğ’@‚¢‚Ä3d‚ÌÕŒ‚”g‚ğL‚°‚é)
 #pragma once
 
 #include "gameObject.h"
@@ -23,6 +25,7 @@ public:
 		Attack,        // UŒ‚’†(U‚è‚©‚Ô‚è`UŒ‚Œãd’¼‚Ü‚Å)
 		Flinch,        // ‹­‚¢UŒ‚‚Å‚Ğ‚é‚Ş
 		ParryStagger,  // ƒpƒŠƒB‚³‚ê‚Ä‘Ì¨‚ğ•ö‚·(”½Œ‚ƒ`ƒƒƒ“ƒX)
+		PhaseShift,    // ƒtƒF[ƒY2‚Ö‚ÌˆÚs‰‰o(–³“G)
 		Break,         // ‘Ì¨•ö‚µ(•G‚ğ‚Â‚­)
 		Dead,          // Œ‚”j
 	};
@@ -33,6 +36,8 @@ public:
 		Overhead,   // U‚è‰º‚ë‚µ
 		Combo,      // ˜A‘±UŒ‚
 		Charge,     // “Ëi
+		Rage,       // “{‚èUŒ‚(ƒtƒF[ƒY2): ‚‘¬‚Ì5˜AŒ‚
+		Wide,       // ‘å‹Z(ƒtƒF[ƒY2): L”ÍˆÍ‚ÌÕŒ‚”g‚ğ3‰ñ
 		Count
 	};
 
@@ -74,8 +79,9 @@ private:
 	int m_RepeatCount = 0;
 	float m_AttackTime = 0.0f;
 	int m_HitIdBase = 0;
-	bool m_WindowDone[3] = { false, false, false };
-	bool m_WindowSoundDone[3] = { false, false, false };
+	static const int kMaxWindows = 5;
+	bool m_WindowDone[kMaxWindows] = {};
+	bool m_WindowSoundDone[kMaxWindows] = {};
 	bool m_GlintDone = false;
 	bool m_ImpactDone = false;
 	Vector3 m_PrevBladeBase{ 0, 0, 0 };
@@ -90,6 +96,24 @@ private:
 	float m_DashEndTime = -1.0f;
 	float m_DustTimer = 0.0f;
 
+	// ƒtƒF[ƒY2(STEP08)
+	bool m_Phase2 = false;
+	bool m_ShiftDarkDone = false;
+	bool m_ShiftRoarDone = false;
+	float m_ShiftShakeTimer = 0.0f;
+	float m_EmberTimer = 0.0f;
+
+	// ‘å‹Z‚ÌÕŒ‚”g(ˆê’è‘¬“x‚ÅL‚ª‚éƒŠƒ“ƒO)
+	static const int kRingCount = 3;
+	Vector3 m_RingCenter{ 0, 0, 0 };
+	float m_RingSpawnTime[kRingCount] = { -1.0f, -1.0f, -1.0f }; // GameTime::Total()Šî€B•‰”=–¢”­¶
+	bool m_RingSpawned[kRingCount] = {};
+	bool m_RingHitDone[kRingCount] = {};
+	int m_RingHitIdBase = 0;
+
+	// •KE‹Z‚ÌŠÔ‚ÍŠÔ‚ğ~‚ß‚é(STEP09)
+	bool m_Frozen = false;
+
 	static int s_NextHitId;
 
 	void ChangeState(State state);
@@ -101,6 +125,10 @@ private:
 	void HandleHitResult(HitResult result);
 	void DoImpact();
 	void FacePlayer(float dt, float turnSpeed);
+	void StartPhaseShift();
+	void UpdatePhaseShift(float dt);
+	void SpawnRing(int index);
+	void UpdateRings();
 	float DistanceToPlayer() const;
 	BlockPose BuildPose() const;
 	BlockPose BuildAttackPose() const;
@@ -122,12 +150,15 @@ public:
 	// UŒ‚‚ğó‚¯‚éBó‚¯•t‚¯‚½‚çtrue(“¯‚¶UŒ‚ID‚Í1‰ñ‚¾‚¯)
 	bool TakeHit(const HitInfo& hit);
 
-	bool CanBeHit() const { return m_State != State::Dead && !m_TitleMode; }
+	bool CanBeHit() const { return m_State != State::Dead && m_State != State::PhaseShift && !m_TitleMode; }
 	bool IsDead() const { return m_State == State::Dead; }
 	bool IsBroken() const { return m_State == State::Break; }
 	bool IsStaggered() const { return m_State == State::ParryStagger; }
 	bool IsAttacking() const { return m_State == State::Attack; }
 	State GetState() const { return m_State; }
+	bool IsPhase2() const { return m_Phase2; }
+	bool IsPhaseShifting() const { return m_State == State::PhaseShift; }
+	void SetFrozen(bool frozen) { m_Frozen = frozen; }
 
 	void GetHurtCapsule(Vector3& outA, Vector3& outB, float& outRadius) const;
 	float GetRadius() const { return kRadius; }
@@ -137,5 +168,5 @@ public:
 	float GetMaxHp() const { return m_MaxHp; }
 	float GetBreak() const { return m_Break; }
 	float GetMaxBreak() const { return m_MaxBreak; }
-	const char* GetName() const { return "•“S‚Ì‹Rm"; }
+	const char* GetName() const { return m_Phase2 ? "•“S‚Ì‹Rm -‹¶‰»-" : "•“S‚Ì‹Rm"; }
 };

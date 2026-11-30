@@ -143,15 +143,34 @@ void Camera::UpdateBattle(float dt)
 		m_Yaw = Combat::WrapAngle(m_Yaw + mdx * sensitivity);
 	}
 
+	float pitch = m_Pitch;
+	if (m_Cinematic == 2)
+	{
+		desiredDistance = 4.6f;
+		pitch = 0.20f;
+	}
+
 	m_Distance += (desiredDistance - m_Distance) * ExpLerpFactor(4.0f, dt);
 
 	Vector3 forward(sinf(m_Yaw), 0.0f, cosf(m_Yaw));
 	Vector3 right(cosf(m_Yaw), 0.0f, -sinf(m_Yaw));
 
 	Vector3 focus = p + Vector3(0.0f, kFocusHeight, 0.0f) + right * kShoulderOffset;
-	Vector3 desired = focus - forward * (cosf(m_Pitch) * m_Distance) + Vector3(0.0f, sinf(m_Pitch) * m_Distance, 0.0f);
+	Vector3 desired = focus - forward * (cosf(pitch) * m_Distance) + Vector3(0.0f, sinf(pitch) * m_Distance, 0.0f);
 	desired = ResolvePillarCollision(focus, desired);
 	if (desired.y < 0.4f) desired.y = 0.4f;
+
+	if (m_Cinematic == 1)
+	{
+		// •KŽE‹Z‚Ì—­‚ß: ƒvƒŒƒCƒ„[‚ÌŽÎ‚ß‘OE’á‚ß‚©‚çŠñ‚è‚Å‰f‚·
+		float py = player->GetYaw() + 0.65f;
+		Vector3 front(sinf(py), 0.0f, cosf(py));
+		Vector3 closeUp = p + front * 3.0f + Vector3(0.0f, 1.1f, 0.0f);
+		Vector3 look = p + Vector3(0.0f, 1.55f, 0.0f);
+		m_SmoothPosition = Lerp(m_SmoothPosition, closeUp, ExpLerpFactor(7.0f, dt));
+		m_SmoothTarget = Lerp(m_SmoothTarget, look, ExpLerpFactor(9.0f, dt));
+		return;
+	}
 
 	Vector3 target;
 	if (locked)

@@ -30,6 +30,8 @@ namespace
 		{ "audio\\SE\\bb_dodge.mp3",       "audio\\SE\\hito_ge_aru_sposhu01.mp3",   0.45f }, // Dodge
 		{ "audio\\SE\\bb_player_hit.mp3",  "audio\\SE\\maou_se_battle05.mp3",       0.90f }, // PlayerHit
 		{ "audio\\SE\\bb_boss_swing.mp3",  "audio\\SE\\hito_ge_aru_sposhu01.mp3",   0.80f }, // BossSwing
+		{ "audio\\SE\\bb_roar.mp3",        "audio\\SE\\Horror_Accent06-1(Long).mp3", 1.00f }, // Roar
+		{ "audio\\SE\\bb_ultimate.mp3",    "audio\\SE\\Horror_Accent01-1(High).mp3", 0.90f }, // Ultimate
 	};
 
 	const char* ResolvePath(const char* primary, const char* fallback)

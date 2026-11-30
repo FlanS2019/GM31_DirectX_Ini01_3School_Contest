@@ -113,6 +113,28 @@ void BattleHud::Draw()
 {
 	Hud::Begin();
 
+	Player* player = Manager::GetGameObject<Player>();
+	Boss* boss = Manager::GetGameObject<Boss>();
+
+	// フェーズ2: 画面の縁を暗くして緊張感を出す
+	if (boss && boss->IsPhase2() && !boss->IsDead())
+	{
+		Hud::DrawVignette(0.35f + 0.08f * sinf(m_Time * 3.0f));
+	}
+
+	// 必殺技中: 上下に黒い帯(シネマスコープ)
+	{
+		static float s_Letterbox = 0.0f;
+		float target = (player && player->IsUltimate()) ? 1.0f : 0.0f;
+		s_Letterbox += (target - s_Letterbox) * 0.15f;
+		if (s_Letterbox > 0.01f)
+		{
+			float h = 110.0f * s_Letterbox;
+			Hud::DrawFilledRect(0.0f, 0.0f, (float)SCREEN_WIDTH, h, 0.0f, 0.0f, 0.0f, 1.0f);
+			Hud::DrawFilledRect(0.0f, SCREEN_HEIGHT - h, (float)SCREEN_WIDTH, h, 0.0f, 0.0f, 0.0f, 1.0f);
+		}
+	}
+
 	// 画面フラッシュ(被弾: 赤 / パリィ: 白)
 	if (s_FlashTimer > 0.0f && s_FlashDuration > 0.0f)
 	{
@@ -122,7 +144,8 @@ void BattleHud::Draw()
 
 	DrawDamageNumbers();
 
-	if (Battle::GetPhase() != Battle::Phase::Intro)
+	bool cinematic = player && player->IsUltimate();
+	if (Battle::GetPhase() != Battle::Phase::Intro && !cinematic)
 	{
 		DrawBossGauge();
 		DrawPlayerGauge();
@@ -212,9 +235,32 @@ void BattleHud::DrawPlayerGauge()
 		}
 	}
 
-	// スキルゲージ(STEP09で中身を実装予定。今は枠だけ)
-	Hud::DrawTextAlpha("SKILL", kPlayerBarX + 220.0f, kPlayerBarY + 30.0f, 18.0f, false, 0.5f);
-	DrawBar(kPlayerBarX + 290.0f, kPlayerBarY + 34.0f, kPlayerBarW - 290.0f, 9.0f, 0.0f, 0.3f, 0.6f, 1.0f, 0.6f);
+	// 武器スキル(Q): クールタイムの回復具合
+	{
+		float ready = Saturate(player->GetSkillReady01());
+		bool ok = ready >= 1.0f;
+		Hud::DrawTextAlpha(ok ? "SKILL [Q]" : "SKILL", kPlayerBarX + 205.0f, kPlayerBarY + 30.0f, 18.0f, false, ok ? 1.0f : 0.5f);
+		float r = ok ? 1.0f : 0.45f, g = ok ? 0.80f : 0.45f, b = ok ? 0.35f : 0.5f;
+		DrawBar(kPlayerBarX + 310.0f, kPlayerBarY + 34.0f, kPlayerBarW - 310.0f, 9.0f, ready, r, g, b, 1.0f);
+	}
+
+	// 必殺技ゲージ(R)
+	{
+		float gauge = player->GetUltGauge() / Player::kUltMax;
+		bool ready = player->IsUltReady();
+		float y = kPlayerBarY - 62.0f;
+		if (ready)
+		{
+			float pulse = 0.7f + 0.3f * sinf(m_Time * 8.0f);
+			DrawBar(kPlayerBarX, y, kPlayerBarW, 10.0f, 1.0f, 1.0f * pulse, 0.85f * pulse, 0.35f * pulse);
+			Hud::DrawTextAlpha("必殺技 READY  [R]", kPlayerBarX + kPlayerBarW + 20.0f, y - 12.0f, 26.0f, false, pulse);
+		}
+		else
+		{
+			DrawBar(kPlayerBarX, y, kPlayerBarW, 10.0f, gauge, 0.85f, 0.65f, 0.20f);
+			Hud::DrawTextAlpha("ULT", kPlayerBarX + kPlayerBarW + 20.0f, y - 8.0f, 18.0f, false, 0.6f);
+		}
+	}
 
 	Hud::DrawTextAlpha("武器: 大剣", kPlayerBarX + kPlayerBarW - 150.0f, kPlayerBarY - 34.0f, 24.0f, false, 0.95f);
 
@@ -225,8 +271,10 @@ void BattleHud::DrawPlayerGauge()
 		Hud::DrawTextAlpha("COUNTER CHANCE", SCREEN_WIDTH * 0.5f, SCREEN_HEIGHT - 260.0f, 28.0f, true, a);
 	}
 
-	// 操作ヒント(右下)
+	// 操作ヒント(右下・2行)
 	Hud::DrawTextAlpha("左クリック:攻撃  右クリック:強攻撃  Space:回避  Shift:ガード(直前で押すとパリィ)",
+		SCREEN_WIDTH - 40.0f - 980.0f, SCREEN_HEIGHT - 80.0f, 20.0f, false, 0.55f);
+	Hud::DrawTextAlpha("Q:武器スキル  R:必殺技(ゲージMAX)  Tab:ロックオン切替  ESC:ポーズ",
 		SCREEN_WIDTH - 40.0f - 980.0f, SCREEN_HEIGHT - 50.0f, 20.0f, false, 0.55f);
 }
 

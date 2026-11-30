@@ -7,6 +7,7 @@
 // STEP05: 回避(Space)。移動方向へステップ、無敵時間、残像、連続使用の制限
 // STEP06: ガード(Shift長押し)・ジャストパリィ(押した直後に攻撃を受ける)・反撃チャンス
 // STEP07: ボスの攻撃を受ける処理(被弾・吹き飛び・敗北)
+// STEP09: 武器スキル(Q・クールタイム制)と必殺技(R・ゲージ制、仕様書10章の演出構成)
 #pragma once
 
 #include "gameObject.h"
@@ -25,11 +26,14 @@ public:
 		Hit,        // 被弾ののけぞり
 		Knockdown,  // 吹き飛び→起き上がり
 		Dead,       // 敗北
+		Ultimate,   // 必殺技の演出中(無敵)
 	};
 
 	static constexpr float kRadius = 0.45f;
 	static constexpr float kMoveSpeed = 6.5f;
 	static constexpr int kMaxDodgeCharges = 2;
+	static constexpr float kSkillCooldown = 8.0f;
+	static constexpr float kUltMax = 100.0f;
 
 private:
 	BlockCharacter m_Model;
@@ -79,6 +83,21 @@ private:
 	float m_InvulnTimer = 0.0f;
 	int m_LastBossHitId = -1;
 
+	// 武器スキル・必殺技(STEP09)
+	float m_SkillCooldown = 0.0f;
+	float m_UltGauge = 0.0f;
+	bool m_UltReadyNotified = false;
+	float m_UltTime = 0.0f;
+	int m_UltHitIndex = 0;
+	bool m_UltDashStarted = false;
+	bool m_UltFinalDone = false;
+	bool m_UltReleased = false;
+	Vector3 m_UltStart{ 0, 0, 0 };
+	Vector3 m_UltTarget{ 0, 0, 0 };
+	float m_JumpOffset = 0.0f;   // スキルで跳び上がっている高さ(見た目だけ)
+	bool m_InSkill = false;      // このフレームのQ/R入力
+	bool m_InUlt = false;
+
 	// 状態
 	bool m_InputEnabled = true;
 	bool m_DemoMode = false;   // タイトル画面の飾り(入力も攻撃もしない)
@@ -113,6 +132,11 @@ private:
 	void DoImpact(const AttackData& attack);
 	void ResolveBossCollision();
 	void FaceBoss(float dt, float speed);
+	bool TrySpecialInputs(const Vector3& moveInput);
+	bool TryStartUltimate();
+	void UpdateUltimate(float dt);
+	void ApplyUltHit(float damageMul, bool finalBlow, const Vector3& hitPoint);
+	void AddUltGauge(float amount);
 
 	void OnParry(const BossHitInfo& hit);
 	void OnGuard(const BossHitInfo& hit);
@@ -124,6 +148,7 @@ private:
 	BlockPose BuildDodgePose() const;
 	BlockPose BuildGuardPose() const;
 	BlockPose BuildHitPose() const;
+	BlockPose BuildUltimatePose() const;
 	float GetKnockdownTilt() const;
 
 public:
@@ -146,6 +171,11 @@ public:
 	void GetHurtCapsule(Vector3& outA, Vector3& outB, float& outRadius) const;
 
 	bool IsDead() const { return m_State == State::Dead; }
+	bool IsUltimate() const { return m_State == State::Ultimate; }
+	void AddPush(const Vector3& push) { m_Push += push; }
+	float GetUltGauge() const { return m_UltGauge; }
+	bool IsUltReady() const { return m_UltGauge >= kUltMax; }
+	float GetSkillReady01() const { return 1.0f - m_SkillCooldown / kSkillCooldown; }
 	bool IsKnockedDown() const { return m_State == State::Knockdown; }
 	bool IsDodgeInvulnerable() const;
 	State GetState() const { return m_State; }

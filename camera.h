@@ -48,6 +48,9 @@ private:
 	float m_OrbitSpeed = 0.08f;
 	float m_OrbitAngle = 0.0f;
 
+	// 特殊カメラ(仕様書13.3: 必殺技など特別な瞬間だけ切り替える)
+	int m_Cinematic = 0;
+
 	// 演出
 	float m_ShakeStrength = 0.0f;
 	float m_ShakeTime = 0.0f;
@@ -77,6 +80,10 @@ public:
 
 	void SetLockOn(bool lockOn) { m_LockOn = lockOn; }
 	bool IsLockOn() const { return m_LockOn; }
+
+	// 0=通常 / 1=必殺技の溜め(プレイヤーを正面から寄りで映す) / 2=必殺技の連撃(近めの戦闘カメラ)
+	void SetCinematic(int mode) { m_Cinematic = mode; }
+	int GetCinematic() const { return m_Cinematic; }
 
 	void AddShake(float strength, float duration);
 	void AddFovKick(float amount); // マイナスでズームイン

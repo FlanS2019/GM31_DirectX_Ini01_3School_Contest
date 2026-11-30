@@ -135,6 +135,7 @@ void EffectManager::Uninit()
 {
 	if (m_AdditiveBlend) { m_AdditiveBlend->Release(); m_AdditiveBlend = nullptr; }
 	if (m_RingBuffer) { m_RingBuffer->Release(); m_RingBuffer = nullptr; }
+	if (m_ThinRingBuffer) { m_ThinRingBuffer->Release(); m_ThinRingBuffer = nullptr; }
 	if (m_DiscBuffer) { m_DiscBuffer->Release(); m_DiscBuffer = nullptr; }
 	if (m_TrailBuffer) { m_TrailBuffer->Release(); m_TrailBuffer = nullptr; }
 	BlockMesh::Uninit();
@@ -176,6 +177,17 @@ void EffectManager::CreateMeshes()
 		D3D11_SUBRESOURCE_DATA sd{};
 		sd.pSysMem = v.data();
 		Renderer::GetDevice()->CreateBuffer(&bd, &sd, &m_RingBuffer);
+
+		// 細いリング: 内側半径0.93(頂点数は同じなので m_RingVertexCount を共用)
+		for (int i = 0; i < (int)v.size(); i += 2)
+		{
+			VERTEX_3D& inner = v[i + 1];
+			inner.Position.x = v[i].Position.x * 0.93f;
+			inner.Position.z = v[i].Position.z * 0.93f;
+			inner.Diffuse.w = 0.15f;
+		}
+		sd.pSysMem = v.data();
+		Renderer::GetDevice()->CreateBuffer(&bd, &sd, &m_ThinRingBuffer);
 	}
 
 	// 単位円盤: 中心が濃く、ふちで透明になる(丸影)
@@ -257,6 +269,8 @@ void EffectManager::SpawnSparks(const Vector3& position, const Vector3& directio
 		s.width = RandomRange(0.025f, heavy ? 0.06f : 0.045f);
 		s.lengthScale = RandomRange(0.8f, 1.4f);
 		s.style = style;
+		s.gravity = 1.0f;
+		s.drag = 2.5f;
 		m_Sparks.push_back(s);
 	}
 }
@@ -285,6 +299,55 @@ void EffectManager::SpawnColoredFlash(const Vector3& position, float size, const
 	m_Flashes.push_back(f);
 }
 
+void EffectManager::SpawnEmbers(const Vector3& center, int count, float radius, SparkStyle style)
+{
+	for (int i = 0; i < count && (int)m_Sparks.size() < kMaxSparks; i++)
+	{
+		Spark s;
+		s.position = center + RandomUnit() * RandomRange(0.0f, radius);
+		s.velocity = Vector3(RandomRange(-0.6f, 0.6f), RandomRange(1.0f, 2.8f), RandomRange(-0.6f, 0.6f));
+		s.maxLife = RandomRange(0.6f, 1.3f);
+		s.life = s.maxLife;
+		s.width = RandomRange(0.03f, 0.06f);
+		s.lengthScale = RandomRange(1.5f, 2.5f);
+		s.style = style;
+		s.gravity = -0.12f;
+		s.drag = 0.8f;
+		m_Sparks.push_back(s);
+	}
+}
+
+void EffectManager::SpawnConverge(const Vector3& target, int count, float radius, SparkStyle style)
+{
+	for (int i = 0; i < count && (int)m_Sparks.size() < kMaxSparks; i++)
+	{
+		Spark s;
+		s.maxLife = RandomRange(0.25f, 0.45f);
+		s.life = s.maxLife;
+		s.position = target + RandomUnit() * RandomRange(radius * 0.6f, radius);
+		s.velocity = (target - s.position) * (1.0f / s.maxLife);
+		s.width = RandomRange(0.03f, 0.05f);
+		s.lengthScale = RandomRange(1.0f, 1.6f);
+		s.style = style;
+		s.gravity = 0.0f;
+		s.drag = 0.0f;
+		m_Sparks.push_back(s);
+	}
+}
+
+void EffectManager::SpawnDangerRing(const Vector3& center, float speed, float maxRadius, const XMFLOAT3& color)
+{
+	Ring r;
+	r.center = Vector3(center.x, 0.06f, center.z);
+	r.maxRadius = maxRadius;
+	r.speed = speed;
+	r.maxLife = maxRadius / speed;
+	r.life = r.maxLife;
+	r.color = color;
+	r.linear = true;
+	m_Rings.push_back(r);
+}
+
 void EffectManager::SpawnAfterImage(const BlockCharacter& model, const XMFLOAT3& color, float life)
 {
 	if (m_AfterImages.size() >= 24) return;
@@ -306,6 +369,8 @@ void EffectManager::SpawnShockwave(const Vector3& groundPosition, float radius, 
 	r.maxLife = heavy ? 0.55f : 0.45f;
 	r.life = r.maxLife;
 	r.color = heavy ? XMFLOAT3(1.0f, 0.72f, 0.38f) : XMFLOAT3(0.75f, 0.88f, 1.0f);
+	r.linear = false;
+	r.speed = 0.0f;
 	m_Rings.push_back(r);
 
 	// 内側にもう1本、速く消えるリング
@@ -386,10 +451,10 @@ void EffectManager::Update()
 			m_Sparks.pop_back();
 			continue;
 		}
-		s.velocity.y -= 16.0f * dt;
-		s.velocity = s.velocity * (1.0f - Saturate(2.5f * dt));
+		s.velocity.y -= 16.0f * s.gravity * dt;
+		s.velocity = s.velocity * (1.0f - Saturate(s.drag * dt));
 		s.position += s.velocity * dt;
-		if (s.position.y < 0.03f && s.velocity.y < 0.0f)
+		if (s.gravity > 0.0f && s.position.y < 0.03f && s.velocity.y < 0.0f)
 		{
 			s.position.y = 0.03f;
 			s.velocity.y = -s.velocity.y * 0.35f;
@@ -509,9 +574,9 @@ void EffectManager::BindCustomBuffer(ID3D11Buffer* buffer, D3D11_PRIMITIVE_TOPOL
 	context->IASetPrimitiveTopology(topology);
 }
 
-void EffectManager::DrawRing(const Vector3& center, float radius, const XMFLOAT4& color)
+void EffectManager::DrawRing(const Vector3& center, float radius, const XMFLOAT4& color, bool thin)
 {
-	BindCustomBuffer(m_RingBuffer, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+	BindCustomBuffer(thin ? m_ThinRingBuffer : m_RingBuffer, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
 	Renderer::SetWorldMatrix(XMMatrixScaling(radius, 1.0f, radius) * XMMatrixTranslation(center.x, center.y, center.z));
 	MATERIAL m{};
 	m.Diffuse = color;
@@ -651,6 +716,15 @@ void EffectManager::Draw()
 	for (const Ring& r : m_Rings)
 	{
 		float t = 1.0f - r.life / r.maxLife; // 0→1
+		if (r.linear)
+		{
+			// 一定速度で広がる(当たり判定と同じ位置)。消える直前まではっきり見せる
+			float radius = r.speed * (r.maxLife - r.life);
+			float alpha = 1.0f - SmoothStep01((t - 0.75f) / 0.25f);
+			DrawRing(r.center, radius, XMFLOAT4(r.color.x, r.color.y, r.color.z, alpha * 1.6f), true);
+			DrawRing(r.center, radius, XMFLOAT4(r.color.x, r.color.y, r.color.z, alpha * 0.35f), false);
+			continue;
+		}
 		float radius = 0.3f + (r.maxRadius - 0.3f) * EaseOutCubic(t);
 		float alpha = (1.0f - t) * (1.0f - t);
 		DrawRing(r.center, radius, XMFLOAT4(r.color.x, r.color.y, r.color.z, alpha * 1.4f));

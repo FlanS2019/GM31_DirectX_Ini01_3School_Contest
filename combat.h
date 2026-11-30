@@ -13,6 +13,7 @@ enum class AttackType
 	Combo2,     // 逆方向の斬撃
 	Combo3,     // 振り下ろし(衝撃波)
 	Heavy,      // 強攻撃(右クリック)
+	Skill,      // 武器スキル(Q): 大剣は跳び上がって強烈な振り下ろし(仕様書10章)
 	Count
 };
 

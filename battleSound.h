@@ -23,6 +23,8 @@ enum class BattleSe
 	Dodge,         // 回避の風切り音
 	PlayerHit,     // プレイヤーの被弾
 	BossSwing,     // ボスの攻撃の振り
+	Roar,          // ボスの咆哮(フェーズ2移行)
+	Ultimate,      // 必殺技の発動
 	Count
 };
 
