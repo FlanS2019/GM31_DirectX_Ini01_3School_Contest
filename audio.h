@@ -33,4 +33,7 @@ public:
 
 	void SetVolume(float volume);
 
+	// BLOCK BREAKER: 再生速度(=音の高さ)。1.0が元の高さ。効果音を毎回少しずらして単調さを消す用
+	void SetPitch(float ratio);
+
 };

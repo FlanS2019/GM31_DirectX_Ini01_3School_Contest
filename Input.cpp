@@ -12,6 +12,8 @@ int Input::m_MouseX = 0;
 int Input::m_MouseY = 0;
 bool Input::m_MouseLeftDown = false;
 bool Input::m_MouseLeftDownPrev = false;
+bool Input::m_MouseRightDown = false;
+bool Input::m_MouseRightDownPrev = false;
 
 void Input::Init()
 {
@@ -88,6 +90,9 @@ void Input::Update()
 
 		m_MouseLeftDownPrev = m_MouseLeftDown;
 		m_MouseLeftDown = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+
+		m_MouseRightDownPrev = m_MouseRightDown;
+		m_MouseRightDown = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
 	}
 
 	if (!m_MouseCaptureEnabled)

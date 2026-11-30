@@ -16,7 +16,6 @@ namespace
 	// 調整する前提の仮値(仕様書6.3)。
 	const float kRechargeAmount = 40.0f;
 }
-
 void BatteryItem::Init()
 {
 	// Key/Itemと同じ規模感(小さく、地面から少し浮かせる)。

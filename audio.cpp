@@ -230,6 +230,14 @@ void Audio::SetVolume(float volume)
 	if (!m_SourceVoice) return;
 	m_SourceVoice->SetVolume(volume);
 }
+
+void Audio::SetPitch(float ratio)
+{
+	if (!m_SourceVoice) return;
+	if (ratio < 0.25f) ratio = 0.25f;
+	if (ratio > 2.0f) ratio = 2.0f; // XAUDIO2_DEFAULT_FREQ_RATIO‚ÌãŒÀ
+	m_SourceVoice->SetFrequencyRatio(ratio);
+}
 void Audio::Play(bool Loop)
 {
 	m_SourceVoice->Stop();

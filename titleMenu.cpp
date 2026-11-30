@@ -1,37 +1,37 @@
+// titleMenu.cpp
+// BLOCK BREAKER: タイトルメニュー(仕様書2.1: GAME START / SETTINGS / EXIT)。
 #include "main.h"
 #include "titleMenu.h"
 #include "settingsScreen.h"
 #include "manager.h"
 #include "Input.h"
 #include "hud.h"
-#include "stageSelect.h"
-#include "menuSound.h" 
+#include "battle.h"
+#include "menuSound.h"
 #include <cstdio>
+#include <cmath>
 
 namespace
 {
-	// STEP04 (仕様書 3.1章): 「ゲームスタート」と「ステージ選択」が並んでいたのを
-	// 重複感があるとして統合(「ゲーム開始」1項目からStageSelectへ)。「操作説明」は
-	// タイトルメニューから独立させずに削除(仕様書はSTEP06でゲーム開始直後の導入・
-	// 設定からの再確認先として配置する予定 -- そちらで対応)。
-	const int kRootItemCount = 3; // ゲーム開始 / 設定 / ゲーム終了
+	const int kRootItemCount = 3;
 	const int kConfirmItemCount = 2; // いいえ / はい(誤操作防止のためデフォルトは「いいえ」側)
 
 	const char* kRootLabels[kRootItemCount] =
 	{
-		"ゲーム開始",
-		"設定",
-		"ゲーム終了",
+		"GAME START",
+		"SETTINGS",
+		"EXIT",
 	};
 
 	const float kCenterX = SCREEN_WIDTH * 0.5f;
-	const float kRootStartY = SCREEN_HEIGHT * 0.55f;
-	const float kRowH = 69.0f;
+	const float kRootStartY = SCREEN_HEIGHT * 0.60f;
+	const float kRowH = 72.0f;
 	const float kConfirmGap = kRowH * 1.2f;
 	const float kConfirmRowH = kRowH * 0.75f;
 
 	const float kHitHalfWidth = 320.0f;
 
+	// Update()のマウス判定とDraw()の描画位置で同じ値を使う
 	bool HitTestRow(int mx, int my, float rowTopY, float rowH)
 	{
 		float top = rowTopY - 6.0f;
@@ -42,13 +42,13 @@ namespace
 
 void TitleMenu::Update()
 {
-	SettingsScreen* settings = Manager::GetGameObject<SettingsScreen>();
-	MenuSound* menuSound = Manager::GetGameObject<MenuSound>(); 
+	m_Time += 1.0f / 60.0f;
 
-	if (settings && settings->IsOpen())
-	{
-		return;
-	}
+	SettingsScreen* settings = Manager::GetGameObject<SettingsScreen>();
+	MenuSound* menuSound = Manager::GetGameObject<MenuSound>();
+
+	if (settings && settings->IsOpen()) return;
+	if (Manager::IsChangingScene()) return;
 
 	int itemCount = (m_State == State::Root) ? kRootItemCount : kConfirmItemCount;
 
@@ -68,10 +68,7 @@ void TitleMenu::Update()
 					m_Selected = i;
 					if (menuSound) menuSound->PlayMove();
 				}
-				if (Input::GetMouseLeftTrigger())
-				{
-					mouseConfirm = true;
-				}
+				if (Input::GetMouseLeftTrigger()) mouseConfirm = true;
 			}
 			rowY += rowH;
 		}
@@ -91,11 +88,11 @@ void TitleMenu::Update()
 	if (m_State == State::ConfirmQuit && Input::GetKeyTrigger(VK_ESCAPE))
 	{
 		m_State = State::Root;
-		m_Selected = 2; // 「ゲーム終了」に戻す(STEP04: 3項目構成の最後)
+		m_Selected = 2;
 		return;
 	}
 
-	if (Input::GetKeyTrigger(VK_RETURN) || mouseConfirm)
+	if (Input::GetKeyTrigger(VK_RETURN) || Input::GetKeyTrigger(VK_SPACE) || mouseConfirm)
 	{
 		if (menuSound) menuSound->PlayConfirm();
 
@@ -103,28 +100,28 @@ void TitleMenu::Update()
 		{
 			switch (m_Selected)
 			{
-			case 0: // ゲーム開始 -- STEP04: ステージ選択画面へ進む(仕様書3.1)
-				Manager::ChangeScene<StageSelect>();
+			case 0: // GAME START
+				Manager::ChangeScene<Battle>(0.8f);
 				break;
-			case 1: // 設定
+			case 1: // SETTINGS
 				if (settings) settings->Open();
 				break;
-			case 2: // ゲーム終了
+			case 2: // EXIT
 				m_State = State::ConfirmQuit;
-				m_Selected = 0; // 「いいえ」をデフォルト選択
+				m_Selected = 0;
 				break;
 			}
 		}
 		else if (m_State == State::ConfirmQuit)
 		{
-			if (m_Selected == 1) // はい
+			if (m_Selected == 1)
 			{
 				PostQuitMessage(0);
 			}
 			else
 			{
 				m_State = State::Root;
-				m_Selected = 2; // STEP04: 3項目構成の最後(「ゲーム終了」)
+				m_Selected = 2;
 			}
 		}
 	}
@@ -136,15 +133,30 @@ void TitleMenu::Draw()
 
 	Hud::Begin();
 
-	float y = kRootStartY;
+	// 画面の上下を少し暗くして文字を読みやすく
+	Hud::DrawFilledRect(0.0f, 0.0f, (float)SCREEN_WIDTH, 330.0f, 0.0f, 0.0f, 0.0f, 0.35f);
+	Hud::DrawFilledRect(0.0f, SCREEN_HEIGHT * 0.56f, (float)SCREEN_WIDTH, SCREEN_HEIGHT * 0.44f, 0.0f, 0.0f, 0.0f, 0.30f);
 
+	// ロゴ(フェードイン)
+	float logoAlpha = m_Time / 1.2f;
+	if (logoAlpha > 1.0f) logoAlpha = 1.0f;
+	Hud::DrawTextAlpha("BLOCK BREAKER", kCenterX, 110.0f, 124.0f, true, logoAlpha);
+	Hud::DrawTextAlpha("3D BATTLE ACTION  -  COMBAT SHOWCASE", kCenterX, 268.0f, 28.0f, true, logoAlpha * 0.8f);
+
+	float y = kRootStartY;
 	if (m_State == State::Root)
 	{
 		for (int i = 0; i < kRootItemCount; i++)
 		{
+			bool selected = (i == m_Selected);
 			char buf[32];
-			sprintf_s(buf, "%s%s", (i == m_Selected) ? "> " : "  ", kRootLabels[i]);
-			Hud::DrawText(buf, kCenterX, y, 36.0f, true);
+			sprintf_s(buf, "%s%s%s", selected ? "> " : "  ", kRootLabels[i], selected ? " <" : "  ");
+			if (selected)
+			{
+				float pulse = 0.75f + 0.25f * sinf(m_Time * 5.0f);
+				Hud::DrawFilledRect(kCenterX - 260.0f, y - 4.0f, 520.0f, kRowH - 12.0f, 0.75f, 0.15f, 0.12f, 0.45f * pulse);
+			}
+			Hud::DrawTextAlpha(buf, kCenterX, y, 40.0f, true, selected ? 1.0f : 0.7f);
 			y += kRowH;
 		}
 	}
@@ -162,6 +174,8 @@ void TitleMenu::Draw()
 			y += kConfirmRowH;
 		}
 	}
+
+	Hud::DrawTextAlpha("W/S・マウスで選択  Enter・クリックで決定", kCenterX, SCREEN_HEIGHT - 60.0f, 22.0f, true, 0.55f);
 
 	if (settings) settings->DrawUI();
 

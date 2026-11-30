@@ -6,11 +6,7 @@
 #include "Input.h"
 #include "camera.h"
 #include "gameObject.h"
-#include "title.h"
-#include "result.h"
-#include "Game.h"
 #include "gameSettings.h"
-#include "debugManager.h" // STEP08
 #include "splash.h" // STEP40
 #include <cmath> // STEP51: tanf/atanf for the culling cone
 
@@ -84,7 +80,8 @@ bool Manager::m_Paused = false;
 // m_Pausedを書き換えない(PauseMenuとの状態衝突を避ける)。
 bool Manager::IsPaused()
 {
-	return m_Paused || DebugManager::IsOpen();
+	// BLOCK BREAKER: 旧作のDebugManagerは削除したので、ポーズメニューの状態だけを見る
+	return m_Paused;
 }
 
 void Manager::Init()

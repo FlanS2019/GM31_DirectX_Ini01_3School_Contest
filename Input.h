@@ -17,6 +17,8 @@ private:
     static int m_MouseY;
     static bool m_MouseLeftDown;
     static bool m_MouseLeftDownPrev;
+    static bool m_MouseRightDown;      // BLOCK BREAKER: 右クリック(強攻撃)用
+    static bool m_MouseRightDownPrev;
 
 public:
     static void Init();
@@ -35,4 +37,6 @@ public:
     static int GetMouseY() { return m_MouseY; }
     static bool GetMouseLeftTrigger() { return m_MouseLeftDown && !m_MouseLeftDownPrev; }
     static bool GetMouseLeftPress() { return m_MouseLeftDown; }
+    static bool GetMouseRightTrigger() { return m_MouseRightDown && !m_MouseRightDownPrev; }
+    static bool GetMouseRightPress() { return m_MouseRightDown; }
 };

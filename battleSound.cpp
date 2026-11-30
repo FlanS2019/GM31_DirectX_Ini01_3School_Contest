@@ -1,0 +1,117 @@
+// battleSound.cpp
+#include "main.h"
+#include "battleSound.h"
+#include "audio.h"
+#include "manager.h"
+#include "soundManager.h"
+#include "gameSettings.h"
+
+namespace
+{
+	struct SeEntry
+	{
+		const char* primary;   // 専用ファイル(置けば自動でこちらが使われる)
+		const char* fallback;  // 既存ファイル(仮の音)
+		float volume;
+	};
+
+	// ※ fallback は今プロジェクトに入っている音で代用している仮の音。
+	//   剣らしい音にしたい時は primary の名前でファイルを置くだけでOK。
+	const SeEntry kSeTable[(int)BattleSe::Count] =
+	{
+		{ "audio\\SE\\bb_swing.mp3",       "audio\\SE\\hito_ge_aru_sposhu01.mp3",   0.55f }, // Swing
+		{ "audio\\SE\\bb_swing_heavy.mp3", "audio\\SE\\hito_ge_aru_sposhu01.mp3",   0.75f }, // SwingHeavy
+		{ "audio\\SE\\bb_hit.mp3",         "audio\\SE\\maou_se_battle05.mp3",       0.80f }, // Hit
+		{ "audio\\SE\\bb_hit_heavy.mp3",   "audio\\SE\\maou_se_battle05.mp3",       1.00f }, // HitHeavy
+		{ "audio\\SE\\bb_impact.mp3",      "audio\\SE\\Horror_Accent01-2(Low).mp3", 0.90f }, // Impact
+		{ "audio\\SE\\bb_flinch.mp3",      "audio\\SE\\maou_se_battle05.mp3",       0.60f }, // BossFlinch
+		{ "audio\\SE\\bb_guard.mp3",       "audio\\SE\\maou_se_battle05.mp3",       0.85f }, // Guard
+		{ "audio\\SE\\bb_parry.mp3",       "audio\\SE\\maou_se_battle05.mp3",       1.00f }, // Parry
+		{ "audio\\SE\\bb_dodge.mp3",       "audio\\SE\\hito_ge_aru_sposhu01.mp3",   0.45f }, // Dodge
+		{ "audio\\SE\\bb_player_hit.mp3",  "audio\\SE\\maou_se_battle05.mp3",       0.90f }, // PlayerHit
+		{ "audio\\SE\\bb_boss_swing.mp3",  "audio\\SE\\hito_ge_aru_sposhu01.mp3",   0.80f }, // BossSwing
+	};
+
+	const char* ResolvePath(const char* primary, const char* fallback)
+	{
+		if (primary && BattleSound::FileExists(primary)) return primary;
+		if (fallback && BattleSound::FileExists(fallback)) return fallback;
+		return nullptr;
+	}
+}
+
+bool BattleSound::FileExists(const char* path)
+{
+	DWORD attr = GetFileAttributesA(path);
+	return (attr != INVALID_FILE_ATTRIBUTES) && !(attr & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+void BattleSound::Init()
+{
+	for (int se = 0; se < (int)BattleSe::Count; se++)
+	{
+		const SeEntry& e = kSeTable[se];
+		m_BaseVolume[se] = e.volume;
+		m_Next[se] = 0;
+
+		const char* path = ResolvePath(e.primary, e.fallback);
+		for (int v = 0; v < kVoicesPerSe; v++)
+		{
+			m_Voices[se][v] = nullptr;
+			if (!path) continue;
+
+			Audio* audio = AddComponent<Audio>();
+			audio->Load(path);
+			m_Voices[se][v] = audio;
+		}
+	}
+}
+
+void BattleSound::Uninit()
+{
+	// Audio は Component なので GameObject::Uninit() が解放する
+	GameObject::Uninit();
+}
+
+void BattleSound::Play(BattleSe se, float pitch, float volume)
+{
+	int index = (int)se;
+	if (index < 0 || index >= (int)BattleSe::Count) return;
+
+	Audio* audio = m_Voices[index][m_Next[index]];
+	m_Next[index] = (m_Next[index] + 1) % kVoicesPerSe;
+	if (!audio) return;
+
+	audio->SetVolume(m_BaseVolume[index] * volume * GameSettings::GetSeVolume());
+	audio->SetPitch(pitch);
+	audio->Play(false);
+}
+
+void BattleSound::PlayGlobal(BattleSe se, float pitch, float volume)
+{
+	BattleSound* sound = Manager::GetGameObject<BattleSound>();
+	if (sound) sound->Play(se, pitch, volume);
+}
+
+// ---------------------------------------------------------------------------
+void BattleBgm::Init()
+{
+	const char* path = ResolvePath("audio\\BGM\\battle.mp3", "audio\\BGM\\bgm.wav");
+	if (!path) return;
+
+	m_Bgm = AddComponent<Audio>();
+	m_Bgm->Load(path);
+	SoundManager::RegisterBgm(m_Bgm, 0.8f);
+	m_Bgm->Play(true);
+}
+
+void BattleBgm::Uninit()
+{
+	if (m_Bgm)
+	{
+		SoundManager::Unregister(m_Bgm);
+		m_Bgm->Uninit();
+		m_Bgm = nullptr;
+	}
+	GameObject::Uninit();
+}

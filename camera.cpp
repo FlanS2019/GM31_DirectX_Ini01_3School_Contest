@@ -1,16 +1,47 @@
+// camera.cpp
 #include "main.h"
 #include "camera.h"
 #include "renderer.h"
 #include "manager.h"
-#include "player.h"
+#include "Player.h"
+#include "boss.h"
+#include "arena.h"
 #include "Input.h"
 #include "gameSettings.h"
+#include "gameTime.h"
+#include "combat.h"
+#include <cmath>
+#include <cstdlib>
+
+namespace
+{
+	const float kShoulderOffset = 0.55f;   // 肩越し視点の横ずれ
+	const float kFocusHeight = 1.55f;
+	const float kBaseDistance = 6.6f;
+	const float kPitchMin = 0.05f;
+	const float kPitchMax = 0.95f;
+	const float kYawOffsetMax = 1.0f;
+
+	float ExpLerpFactor(float speed, float dt)
+	{
+		return 1.0f - expf(-speed * dt);
+	}
+
+	Vector3 Lerp(const Vector3& a, const Vector3& b, float t)
+	{
+		return a + (b - a) * t;
+	}
+}
 
 void Camera::Init()
 {
-	m_Yaw = 0.0f;
-	m_Pitch = 0.0f;
-	m_Position = { 0, 1.6f, 0 };
+	m_Position = { 0.0f, 3.0f, -8.0f };
+	m_Target = { 0.0f, 1.5f, 0.0f };
+	m_SmoothPosition = m_Position;
+	m_SmoothTarget = m_Target;
+	m_Initialized = false;
+	m_ViewMatrix = XMMatrixIdentity();
+	m_ProjectionMatrix = XMMatrixIdentity();
 }
 
 void Camera::Uninit()
@@ -19,50 +50,243 @@ void Camera::Uninit()
 
 void Camera::Update()
 {
-	const float sensitivity = 0.0025f * GameSettings::GetMouseSensitivity();
-	const float pitchLimit = 1.5f;    
+	// カメラは実時間で動かす(ヒットストップ中でも揺れ・追従は止めない)
+	float dt = GameTime::RealDt();
 
-	float dx = Input::GetMouseDeltaX();
-	float dy = Input::GetMouseDeltaY();
+	if (m_Mode == Mode::Orbit)
+	{
+		UpdateOrbit(dt);
+	}
+	else
+	{
+		UpdateBattle(dt);
+	}
 
-	m_Yaw += dx * sensitivity;
-	m_Pitch += (GameSettings::GetInvertY() ? dy : -dy) * sensitivity; // moving mouse up -> look up (unless inverted)
+	UpdateEffects(dt);
 
-	if (m_Pitch > pitchLimit)  m_Pitch = pitchLimit;
-	if (m_Pitch < -pitchLimit) m_Pitch = -pitchLimit;
+	m_Position = m_SmoothPosition + m_ShakeOffset;
+	m_Target = m_SmoothTarget + m_ShakeOffset * 0.6f;
+}
 
-	while (m_Yaw > XM_PI)  m_Yaw -= XM_2PI;
-	while (m_Yaw < -XM_PI) m_Yaw += XM_2PI;
+void Camera::UpdateOrbit(float dt)
+{
+	m_OrbitAngle += m_OrbitSpeed * dt;
+	Vector3 desired = m_OrbitCenter + Vector3(sinf(m_OrbitAngle) * m_OrbitRadius, m_OrbitHeight, cosf(m_OrbitAngle) * m_OrbitRadius);
+	Vector3 target = m_OrbitCenter + Vector3(0.0f, 2.2f, 0.0f);
 
+	if (!m_Initialized)
+	{
+		m_SmoothPosition = desired;
+		m_SmoothTarget = target;
+		m_Initialized = true;
+	}
+
+	m_SmoothPosition = Lerp(m_SmoothPosition, desired, ExpLerpFactor(3.0f, dt));
+	m_SmoothTarget = Lerp(m_SmoothTarget, target, ExpLerpFactor(3.0f, dt));
+}
+
+void Camera::UpdateBattle(float dt)
+{
 	Player* player = Manager::GetGameObject<Player>();
-	Vector3 playerPos = player ? player->GetPosition() : Vector3(0.0f, 0.0f, 0.0f);
+	if (!player) return;
 
-	const float eyeHeight = 1.6f; // adjust to match the player collider later
-	m_Position = playerPos + Vector3(0.0f, eyeHeight, 0.0f);
+	Boss* boss = Manager::GetGameObject<Boss>();
+	bool haveBoss = (boss != nullptr) && !boss->IsDead();
 
-	Vector3 forward;
-	forward.x = cosf(m_Pitch) * sinf(m_Yaw);
-	forward.y = sinf(m_Pitch);
-	forward.z = cosf(m_Pitch) * cosf(m_Yaw);
-	forward.normalize();
+	if (Input::IsMouseCaptureEnabled() && (Input::GetKeyTrigger(VK_TAB) || Input::GetKeyTrigger(VK_MBUTTON)))
+	{
+		m_LockOn = !m_LockOn;
+	}
 
-	m_Target = m_Position + forward;
+	const float sensitivity = 0.0025f * GameSettings::GetMouseSensitivity();
+	float mdx = Input::GetMouseDeltaX();
+	float mdy = Input::GetMouseDeltaY();
+
+	m_Pitch += (GameSettings::GetInvertY() ? -mdy : mdy) * sensitivity;
+	m_Pitch = Combat::Clamp(m_Pitch, kPitchMin, kPitchMax);
+
+	Vector3 p = player->GetPosition();
+
+	float desiredDistance = kBaseDistance;
+	bool locked = m_LockOn && haveBoss;
+
+	if (locked)
+	{
+		Vector3 b = boss->GetPosition();
+		Vector3 toBoss(b.x - p.x, 0.0f, b.z - p.z);
+		float flatDist = toBoss.length();
+
+		float baseYaw = m_Yaw - m_YawOffset;
+		if (flatDist > 1.0f)
+		{
+			baseYaw = atan2f(toBoss.x, toBoss.z);
+		}
+
+		m_YawOffset += mdx * sensitivity;
+		m_YawOffset = Combat::Clamp(m_YawOffset, -kYawOffsetMax, kYawOffsetMax);
+
+		if (fabsf(mdx) < 0.5f) m_IdleTimer += dt; else m_IdleTimer = 0.0f;
+		if (m_IdleTimer > 0.6f)
+		{
+			m_YawOffset -= m_YawOffset * Combat::Saturate(2.5f * dt);
+		}
+
+		float targetYaw = baseYaw + m_YawOffset;
+		m_Yaw = Combat::AngleLerp(m_Yaw, targetYaw, ExpLerpFactor(7.0f, dt));
+
+		// 離れるほどカメラを引いて、2人とも画面に収める(仕様書13.1)
+		desiredDistance = kBaseDistance + Combat::Clamp(flatDist - 3.0f, 0.0f, 12.0f) * 0.22f;
+	}
+	else
+	{
+		m_YawOffset = 0.0f;
+		m_Yaw = Combat::WrapAngle(m_Yaw + mdx * sensitivity);
+	}
+
+	m_Distance += (desiredDistance - m_Distance) * ExpLerpFactor(4.0f, dt);
+
+	Vector3 forward(sinf(m_Yaw), 0.0f, cosf(m_Yaw));
+	Vector3 right(cosf(m_Yaw), 0.0f, -sinf(m_Yaw));
+
+	Vector3 focus = p + Vector3(0.0f, kFocusHeight, 0.0f) + right * kShoulderOffset;
+	Vector3 desired = focus - forward * (cosf(m_Pitch) * m_Distance) + Vector3(0.0f, sinf(m_Pitch) * m_Distance, 0.0f);
+	desired = ResolvePillarCollision(focus, desired);
+	if (desired.y < 0.4f) desired.y = 0.4f;
+
+	Vector3 target;
+	if (locked)
+	{
+		Vector3 bossChest = Combat::FromXM(boss->GetChestPosition());
+		target = Lerp(p + Vector3(0.0f, 1.4f, 0.0f), bossChest, 0.42f);
+	}
+	else
+	{
+		Vector3 look = focus - desired;
+		look.normalize();
+		target = focus + look * 4.0f;
+	}
+
+	if (!m_Initialized)
+	{
+		m_SmoothPosition = desired;
+		m_SmoothTarget = target;
+		m_Initialized = true;
+	}
+
+	m_SmoothPosition = Lerp(m_SmoothPosition, desired, ExpLerpFactor(11.0f, dt));
+	m_SmoothTarget = Lerp(m_SmoothTarget, target, ExpLerpFactor(13.0f, dt));
+}
+
+Vector3 Camera::ResolvePillarCollision(const Vector3& focus, const Vector3& desired) const
+{
+	// 仕様書3.1「カメラが壁やオブジェクトに埋まらないようにする」:
+	// 注視点→カメラの線分が柱(円柱)に入ったら、その手前までカメラを寄せる。
+	float bestT = 1.0f;
+	Vector3 dir = desired - focus;
+	float dx = dir.x;
+	float dz = dir.z;
+	float a = dx * dx + dz * dz;
+	if (a < 0.0001f) return desired;
+
+	for (int i = 0; i < Arena::GetPillarCount(); i++)
+	{
+		Vector3 c;
+		float r;
+		Arena::GetPillar(i, c, r);
+		r += 0.35f;
+
+		float fx = focus.x - c.x;
+		float fz = focus.z - c.z;
+		float b = 2.0f * (fx * dx + fz * dz);
+		float cc = fx * fx + fz * fz - r * r;
+		float disc = b * b - 4.0f * a * cc;
+		if (disc < 0.0f) continue;
+
+		float t = (-b - sqrtf(disc)) / (2.0f * a);
+		if (t > 0.0f && t < bestT) bestT = t;
+	}
+
+	if (bestT >= 1.0f) return desired;
+	float t = bestT - 0.05f;
+	if (t < 0.15f) t = 0.15f;
+	return focus + dir * t;
+}
+
+void Camera::UpdateEffects(float dt)
+{
+	if (m_ShakeTime > 0.0f)
+	{
+		m_ShakeTime -= dt;
+		if (m_ShakeTime < 0.0f) m_ShakeTime = 0.0f;
+
+		float k = (m_ShakeDuration > 0.0f) ? (m_ShakeTime / m_ShakeDuration) : 0.0f;
+		float amp = m_ShakeStrength * k * k;
+		m_ShakeOffset = Vector3(Combat::RandomRange(-amp, amp), Combat::RandomRange(-amp, amp), Combat::RandomRange(-amp, amp));
+	}
+	else
+	{
+		m_ShakeOffset = Vector3(0.0f, 0.0f, 0.0f);
+	}
+
+	m_FovOffset -= m_FovOffset * ExpLerpFactor(7.0f, dt);
+}
+
+void Camera::AddShake(float strength, float duration)
+{
+	// 今の揺れより強い時だけ上書き(弱い揺れで強い揺れを打ち消さない)
+	float currentAmp = (m_ShakeDuration > 0.0f) ? m_ShakeStrength * (m_ShakeTime / m_ShakeDuration) : 0.0f;
+	if (strength >= currentAmp)
+	{
+		m_ShakeStrength = strength;
+		m_ShakeDuration = duration;
+		m_ShakeTime = duration;
+	}
+}
+
+void Camera::AddFovKick(float amount)
+{
+	m_FovOffset += amount;
+	m_FovOffset = Combat::Clamp(m_FovOffset, -0.25f, 0.25f);
+}
+
+Vector3 Camera::GetFlatForward() const
+{
+	return Vector3(sinf(m_Yaw), 0.0f, cosf(m_Yaw));
+}
+
+Vector3 Camera::GetFlatRight() const
+{
+	return Vector3(cosf(m_Yaw), 0.0f, -sinf(m_Yaw));
 }
 
 void Camera::Draw()
 {
 	XMMATRIX projection = XMMatrixPerspectiveFovLH
-	(kFovY, (float)SCREEN_WIDTH / (float)SCREEN_HEIGHT, kNearClip, kFarClip);
+	(kFovY + m_FovOffset, (float)SCREEN_WIDTH / (float)SCREEN_HEIGHT, kNearClip, kFarClip);
 
 	m_ProjectionMatrix = projection;
-
 	Renderer::SetProjectionMatrix(projection);
 
 	XMFLOAT3 up = XMFLOAT3(0, 1, 0);
 	XMFLOAT3 pos = { m_Position.x, m_Position.y, m_Position.z };
 	XMFLOAT3 target = { m_Target.x, m_Target.y, m_Target.z };
-	m_ViewMatrix = XMMatrixLookAtLH(XMLoadFloat3(&pos),
-		XMLoadFloat3(&target), XMLoadFloat3(&up));
+	m_ViewMatrix = XMMatrixLookAtLH(XMLoadFloat3(&pos), XMLoadFloat3(&target), XMLoadFloat3(&up));
 
 	Renderer::SetViewMatrix(m_ViewMatrix);
+}
+
+bool Camera::WorldToScreen(const Vector3& world, float& outX, float& outY)
+{
+	XMVECTOR p = XMVectorSet(world.x, world.y, world.z, 1.0f);
+	XMVECTOR clip = XMVector4Transform(p, m_ViewMatrix * m_ProjectionMatrix);
+
+	float w = XMVectorGetW(clip);
+	if (w <= 0.05f) return false;
+
+	float nx = XMVectorGetX(clip) / w;
+	float ny = XMVectorGetY(clip) / w;
+
+	outX = (nx * 0.5f + 0.5f) * SCREEN_WIDTH;
+	outY = (1.0f - (ny * 0.5f + 0.5f)) * SCREEN_HEIGHT;
+	return true;
 }

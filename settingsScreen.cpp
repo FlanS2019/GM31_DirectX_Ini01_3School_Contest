@@ -23,7 +23,6 @@ namespace
 		Row_ShowFps, // STEP07(仕様書7)
 		Row_MouseSensitivity,
 		Row_InvertY,
-		Row_HorrorIntensity,
 		Row_HowToPlay, // STEP06(仕様書4): 操作説明を再表示
 		Row_ResetDefault,
 		Row_Back,
@@ -42,7 +41,6 @@ namespace
 		"FPS表示", // STEP07
 		"マウス感度",
 		"Y軸反転",
-		"ホラー演出の強さ",
 		"操作説明を見る", // STEP06
 		"デフォルトに戻す",
 		"戻る",
@@ -53,7 +51,6 @@ namespace
 	const float kSensitivityStep = 0.25f;
 
 	const char* kFpsCapLabels[3] = { "30", "60", "無制限" };
-	const char* kHorrorLabels[3] = { "弱", "中", "強" };
 	const char* kResolutionLabels[5] = { "144p", "360p", "480p", "1080p", "4K" }; // STEP48
 
 	// STEP34: 1.5x -- DrawUI()とUpdate()(マウスの当たり判定)の両方から
@@ -123,14 +120,6 @@ namespace
 		case Row_ShowFps:
 			GameSettings::SetShowFps(!GameSettings::GetShowFps()); // トグルなので方向は無視
 			break;
-		case Row_HorrorIntensity:
-		{
-			int v = GameSettings::GetHorrorIntensity() + direction;
-			if (v < 0) v = 2;
-			if (v > 2) v = 0;
-			GameSettings::SetHorrorIntensity(v);
-			break;
-		}
 		default:
 			break; // Row_ResetDefault / Row_Back は左右キーでは何もしない
 		}
@@ -169,9 +158,6 @@ namespace
 			break;
 		case Row_InvertY:
 			sprintf_s(outBuf, bufSize, "%s", GameSettings::GetInvertY() ? "ON" : "OFF");
-			break;
-		case Row_HorrorIntensity:
-			sprintf_s(outBuf, bufSize, "%s", kHorrorLabels[GameSettings::GetHorrorIntensity()]);
 			break;
 		default:
 			outBuf[0] = '\0';
@@ -302,13 +288,18 @@ void SettingsScreen::DrawHowToPlayOverlay()
 	const float centerX = SCREEN_WIDTH * 0.5f;
 	Hud::DrawText("操作説明", centerX, 200.0f, 45.0f, true);
 
-	Hud::DrawText("WASD: 移動", centerX - 420.0f, 460.0f, 30.0f, true);
-	Hud::DrawText("マウス: 視点移動", centerX + 420.0f, 460.0f, 30.0f, true);
-	Hud::DrawText("E / クリック: 調べる・開ける", centerX - 420.0f, 760.0f, 30.0f, true);
-	Hud::DrawText("ESC: 一時停止", centerX + 420.0f, 760.0f, 30.0f, true);
-	Hud::DrawText("懐中電灯のバッテリーに注意。電池を拾うと回復する。", centerX, 610.0f, 26.0f, true);
+	// BLOCK BREAKER: 仕様書5.1の操作表
+	Hud::DrawText("WASD: 移動", centerX - 420.0f, 380.0f, 30.0f, true);
+	Hud::DrawText("マウス: カメラ", centerX + 420.0f, 380.0f, 30.0f, true);
+	Hud::DrawText("左クリック: 通常攻撃(3段コンボ)", centerX - 420.0f, 500.0f, 30.0f, true);
+	Hud::DrawText("右クリック: 強攻撃", centerX + 420.0f, 500.0f, 30.0f, true);
+	Hud::DrawText("Space: 回避(移動方向へ)", centerX - 420.0f, 620.0f, 30.0f, true);
+	Hud::DrawText("Shift: ガード", centerX + 420.0f, 620.0f, 30.0f, true);
+	Hud::DrawText("Tab / 中クリック: ロックオン切替", centerX - 420.0f, 740.0f, 30.0f, true);
+	Hud::DrawText("ESC: 一時停止", centerX + 420.0f, 740.0f, 30.0f, true);
+	Hud::DrawText("攻撃が当たる直前にShiftでジャストパリィ!", centerX, 830.0f, 26.0f, true);
 
-	Hud::DrawText("[ESC / Enter / クリック] 閉じる", centerX, 860.0f, 26.0f, true);
+	Hud::DrawText("[ESC / Enter / クリック] 閉じる", centerX, 900.0f, 26.0f, true);
 }
 
 void SettingsScreen::DrawUI()

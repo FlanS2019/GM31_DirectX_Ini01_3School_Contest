@@ -7,7 +7,6 @@
 #include "soundManager.h"
 #include "title.h"
 #include "menuSound.h" 
-#include "debugManager.h" // STEP08
 
 namespace
 {
@@ -81,7 +80,7 @@ void PauseMenu::Update()
 		// Manager::IsChangingScene()でガードする。
 		// STEP08: DebugManagerが開いている間はPauseMenuを開かせない
 		// (マウスキャプチャの制御がぶつからないように -- debugManager.cpp側にも同様のガードがある)。
-		if (Input::GetKeyTrigger(VK_ESCAPE) && !Manager::IsChangingScene() && !DebugManager::IsOpen())
+		if (Input::GetKeyTrigger(VK_ESCAPE) && !Manager::IsChangingScene())
 		{
 			Open();
 		}

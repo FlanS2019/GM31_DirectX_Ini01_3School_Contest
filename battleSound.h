@@ -1,0 +1,67 @@
+// battleSound.h
+// BLOCK BREAKER: 戦闘SE(仕様書18章)とBGM。
+// 同じ音が連続して重なっても途切れないよう、SEごとに数個のボイスを
+// 持ってローテーションで鳴らす。ピッチを毎回少しずらして単調さを消す。
+//
+// 音声ファイルは「専用ファイルがあればそれ、無ければ既存ファイルで代用」。
+// audio\SE に下の名前でファイルを置くだけで差し替わる(battleSound.cpp の表参照)。
+// どちらも無い場合はその音だけ鳴らない(assertで止まらない)。
+#pragma once
+
+#include "gameObject.h"
+
+enum class BattleSe
+{
+	Swing = 0,     // 剣を振る音
+	SwingHeavy,    // 強攻撃・3段目の振り
+	Hit,           // 敵への命中音
+	HitHeavy,      // 強攻撃の命中
+	Impact,        // 地面への叩きつけ・衝撃波
+	BossFlinch,    // ボスがひるむ/体勢崩し
+	Guard,         // ガード(剣同士の衝突・金属音)
+	Parry,         // ジャストパリィ
+	Dodge,         // 回避の風切り音
+	PlayerHit,     // プレイヤーの被弾
+	BossSwing,     // ボスの攻撃の振り
+	Count
+};
+
+class BattleSound : public GameObject
+{
+private:
+	static const int kVoicesPerSe = 3;
+
+	class Audio* m_Voices[(int)BattleSe::Count][kVoicesPerSe] = {};
+	float m_BaseVolume[(int)BattleSe::Count] = {};
+	int m_Next[(int)BattleSe::Count] = {};
+
+public:
+	void Init() override;
+	void Uninit() override;
+	void Update() override {}
+	void Draw() override {}
+
+	bool IsCullable() const override { return false; }
+
+	void Play(BattleSe se, float pitch = 1.0f, float volume = 1.0f);
+
+	// どこからでも呼べるショートカット(BattleSoundが居ないシーンでは何もしない)
+	static void PlayGlobal(BattleSe se, float pitch = 1.0f, float volume = 1.0f);
+
+	// 指定パスのファイルが存在するか
+	static bool FileExists(const char* path);
+};
+
+// 戦闘BGM(ループ)。専用ファイル(audio\BGM\battle.mp3)が無ければ既存のBGMで代用。
+class BattleBgm : public GameObject
+{
+private:
+	class Audio* m_Bgm = nullptr;
+
+public:
+	void Init() override;
+	void Uninit() override;
+	void Update() override {}
+	void Draw() override {}
+	bool IsCullable() const override { return false; }
+};

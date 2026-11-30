@@ -1,51 +1,169 @@
+// Player.h
+// BLOCK BREAKER: プレイヤー(仕様書4章・5章・6章・7章・8章)。
+// STEP01: WASD移動(カメラ基準)・敵方向への向き補正
+// STEP02: 通常攻撃・攻撃判定・ダメージ処理
+// STEP03: 3段コンボ(入力受付・コンボ管理)+ 右クリック強攻撃
+// STEP04: ヒット演出(火花・斬撃・衝撃波・ヒットストップ・カメラ振動・SE)の呼び出し
+// STEP05: 回避(Space)。移動方向へステップ、無敵時間、残像、連続使用の制限
+// STEP06: ガード(Shift長押し)・ジャストパリィ(押した直後に攻撃を受ける)・反撃チャンス
+// STEP07: ボスの攻撃を受ける処理(被弾・吹き飛び・敗北)
 #pragma once
+
 #include "gameObject.h"
-class Shadow;
-class Audio;
+#include "blockCharacter.h"
+#include "combat.h"
 
 class Player : public GameObject
 {
-private:
-	Vector3 m_Velocity{ 0,0,0 };
-	ID3D11InputLayout* m_VertexLayout = nullptr;
-	ID3D11VertexShader* m_VertexShader = nullptr;
-	ID3D11PixelShader* m_PixelShader = nullptr;
-	bool m_Grounded = true;
-	float m_MoveAnimetion = 0.0f;
-	float m_CameraZ = 0.0f;
-	// STEP: m_Transform was unused dead code (transform.h is fully
-	// commented out and nothing ever assigned/read this pointer) -- removed.
-	class Audio* m_JumpSE = nullptr;
-
-	class Audio* m_WalkSE = nullptr;
-	bool m_WalkPlaying = false;
-
-	class Audio* m_PickupSE = nullptr;
-
-	class Shadow* m_Shadow = nullptr;
 public:
-	void Init()override;
-	void Uninit()override;
-	void Update()override;
-	void Draw()override;
+	enum class State
+	{
+		Move,
+		Attack,
+		Dodge,      // 回避中
+		Guard,      // ガード中
+		Hit,        // 被弾ののけぞり
+		Knockdown,  // 吹き飛び→起き上がり
+		Dead,       // 敗北
+	};
 
-	// STEP01(stage2): where Player::Init() places the player. Defaults to
-	// {0,0,0} (the original hardcoded start position); Game::Init() resets it
-	// explicitly back to that every time (see there), and Underground::Init()
-	// points it at UndergroundMap::GetSpawnPosition() instead -- so each scene
-	// that adds a Player controls where it lands, and neither can be left
-	// holding whatever the other scene set most recently.
-	static void SetSpawnPosition(const Vector3& position) { s_SpawnPosition = position; }
-
-	void AddKey(int id) { if (id >= 0 && id < 32) m_KeyMask |= (1u << id); }
-	bool HasKey(int id) const { return id >= 0 && id < 32 && (m_KeyMask & (1u << id)) != 0; }
-
-	void RemoveKey(int id) { if (id >= 0 && id < 32) m_KeyMask &= ~(1u << id); }
-
-	void PlayPickupSE();
+	static constexpr float kRadius = 0.45f;
+	static constexpr float kMoveSpeed = 6.5f;
+	static constexpr int kMaxDodgeCharges = 2;
 
 private:
-	unsigned int m_KeyMask = 0;
+	BlockCharacter m_Model;
+	BlockPose m_Pose;          // 実際に表示しているポーズ(目標ポーズへなめらかに追従)
 
-	static Vector3 s_SpawnPosition; // STEP01(stage2) -- see SetSpawnPosition() above
+	State m_State = State::Move;
+	float m_Yaw = 0.0f;
+	Vector3 m_Velocity{ 0, 0, 0 };
+	Vector3 m_Push{ 0, 0, 0 };   // 吹き飛び・ガードで押される速度(だんだん弱まる)
+
+	// 移動アニメーション
+	float m_MoveBlend = 0.0f;  // 0=待機, 1=走り
+	float m_WalkPhase = 0.0f;
+	float m_IdleTime = 0.0f;
+	int m_LastStep = 0;        // 足音(砂ぼこり)を出したステップ番号
+
+	// 攻撃
+	AttackType m_Attack = AttackType::Combo1;
+	float m_AttackTime = 0.0f;
+	float m_AttackTargetYaw = 0.0f;
+	bool m_ComboQueued = false;
+	bool m_HeavyQueued = false;
+	int m_AttackHitId = 0;
+	bool m_HitThisAttack = false;
+	bool m_ImpactDone = false;
+	bool m_SwingSoundDone = false;
+	bool m_GlintDone = false;
+	Vector3 m_PrevBladeBase{ 0, 0, 0 };
+	Vector3 m_PrevBladeTip{ 0, 0, 0 };
+	bool m_HasPrevBlade = false;
+
+	// 回避(STEP05)
+	float m_DodgeTime = 0.0f;
+	Vector3 m_DodgeDir{ 0, 0, 1 };
+	float m_DodgeCharges = (float)kMaxDodgeCharges;
+	float m_AfterImageTimer = 0.0f;
+
+	// ガード・パリィ(STEP06)
+	float m_GuardTime = 0.0f;      // ガードを押してからの時間(短いうちに受けるとパリィ)
+	float m_CounterTimer = 0.0f;   // パリィ後の反撃チャンス
+
+	// 被弾(STEP07)
+	float m_HitTime = 0.0f;
+	float m_HitDuration = 0.4f;
+	float m_KnockTime = 0.0f;
+	float m_DeadTime = 0.0f;
+	float m_InvulnTimer = 0.0f;
+	int m_LastBossHitId = -1;
+
+	// 状態
+	bool m_InputEnabled = true;
+	bool m_DemoMode = false;   // タイトル画面の飾り(入力も攻撃もしない)
+	bool m_Victory = false;
+	float m_VictoryTime = 0.0f;
+	float m_Hp = 1000.0f;
+	float m_MaxHp = 1000.0f;
+
+	// 記録(コンボ数表示・リザルト用)
+	int m_ComboCount = 0;
+	float m_ComboTimer = 0.0f;
+	int m_MaxCombo = 0;
+	int m_TotalHits = 0;
+	float m_TotalDamage = 0.0f;
+	int m_ParryCount = 0;
+	int m_DodgeSuccessCount = 0;
+	float m_DamageTaken = 0.0f;
+
+	static int s_NextHitId;
+
+	Vector3 ReadMoveInput() const;
+	void UpdateMove(float dt, const Vector3& moveInput, bool attackPressed, bool heavyPressed, bool dodgePressed, bool guardHeld, bool guardPressed);
+	void UpdateAttack(float dt, const Vector3& moveInput, bool attackPressed, bool heavyPressed, bool dodgePressed, bool guardPressed);
+	void UpdateDodge(float dt, const Vector3& moveInput, bool attackPressed);
+	void UpdateGuard(float dt, const Vector3& moveInput, bool attackPressed, bool heavyPressed, bool dodgePressed, bool guardHeld);
+	void StartAttack(AttackType type, const Vector3& moveInput);
+	bool TryStartDodge(const Vector3& moveInput);
+	void StartGuard(bool fresh);
+	void UpdateAttackAfterPose();
+	void TryHit(const AttackData& attack);
+	void ApplyHit(const AttackData& attack, const Vector3& hitPoint, float damageScale);
+	void DoImpact(const AttackData& attack);
+	void ResolveBossCollision();
+	void FaceBoss(float dt, float speed);
+
+	void OnParry(const BossHitInfo& hit);
+	void OnGuard(const BossHitInfo& hit);
+	void OnDamaged(const BossHitInfo& hit);
+
+	BlockPose BuildLocomotionPose() const;
+	BlockPose BuildAttackPose() const;
+	BlockPose BuildVictoryPose() const;
+	BlockPose BuildDodgePose() const;
+	BlockPose BuildGuardPose() const;
+	BlockPose BuildHitPose() const;
+	float GetKnockdownTilt() const;
+
+public:
+	void Init() override;
+	void Uninit() override;
+	void Update() override;
+	void Draw() override;
+
+	bool IsCullable() const override { return false; }
+
+	void SetDemoMode(bool demo) { m_DemoMode = demo; }
+	void SetInputEnabled(bool enabled) { m_InputEnabled = enabled; }
+	// 撃破時に呼ぶ。今の攻撃モーションは最後まで振り切ってから勝利ポーズへ(仕様書19.2)
+	void SetVictory() { m_Victory = true; m_VictoryTime = 0.0f; }
+	void SetYaw(float yaw) { m_Yaw = yaw; }
+	float GetYaw() const { return m_Yaw; }
+
+	// ボスの攻撃を受ける(回避/ガード/パリィ/被弾の判定はここで行う)
+	HitResult ReceiveBossAttack(const BossHitInfo& hit);
+	void GetHurtCapsule(Vector3& outA, Vector3& outB, float& outRadius) const;
+
+	bool IsDead() const { return m_State == State::Dead; }
+	bool IsKnockedDown() const { return m_State == State::Knockdown; }
+	bool IsDodgeInvulnerable() const;
+	State GetState() const { return m_State; }
+
+	float GetHp() const { return m_Hp; }
+	float GetMaxHp() const { return m_MaxHp; }
+	float GetDodgeCharges() const { return m_DodgeCharges; }
+	float GetCounterTimer() const { return m_CounterTimer; }
+
+	int GetComboCount() const { return m_ComboCount; }
+	float GetComboTimer() const { return m_ComboTimer; }
+	int GetMaxCombo() const { return m_MaxCombo; }
+	int GetTotalHits() const { return m_TotalHits; }
+	float GetTotalDamage() const { return m_TotalDamage; }
+	int GetParryCount() const { return m_ParryCount; }
+	int GetDodgeSuccessCount() const { return m_DodgeSuccessCount; }
+	float GetDamageTaken() const { return m_DamageTaken; }
+
+	bool IsAttacking() const { return m_State == State::Attack; }
+	AttackType GetCurrentAttack() const { return m_Attack; }
 };

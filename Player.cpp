@@ -1,406 +1,1231 @@
+// Player.cpp
 #include "main.h"
-#include "player.h"
-#include "renderer.h"
-#include "modelRenderer.h"
+#include "Player.h"
+#include "manager.h"
 #include "Input.h"
 #include "camera.h"
-#include "manager.h"
-#include "bullet.h"
+#include "boss.h"
+#include "arena.h"
+#include "blockMesh.h"
+#include "effectManager.h"
+#include "battleSound.h"
+#include "gameTime.h"
+#include "battleHud.h"
+#include "battle.h"
 #include <cmath>
-#include <algorithm>
-#include "tree.h"
-#include "box.h"
-#include "audio.h"
-#include "soundManager.h"
-#include "shadow.h"
-#include "failureManager.h" // STEP03
 
-Vector3 Player::s_SpawnPosition{ 0.0f, 0.0f, 0.0f }; // STEP01(stage2)
+using namespace Combat;
 
+int Player::s_NextHitId = 1;
+
+namespace
+{
+	// ---- ポーズ作成ヘルパー ------------------------------------------------
+	struct PoseKey
+	{
+		float time;
+		BlockPose pose;
+		int ease; // このキーから次のキーへの補間: 0=なめらか, 1=速く始まる(斬撃), 2=ゆっくり始まる
+	};
+
+	BlockPose MakePose(XMFLOAT3 body, XMFLOAT3 head, XMFLOAT3 armL, XMFLOAT3 armR,
+		float legL, float legR, XMFLOAT3 weapon, float bodyY, float bodyForward)
+	{
+		BlockPose p;
+		p.body = body;
+		p.head = head;
+		p.armL = armL;
+		p.armR = armR;
+		p.legL = XMFLOAT3(legL, 0.0f, 0.0f);
+		p.legR = XMFLOAT3(legR, 0.0f, 0.0f);
+		p.weapon = weapon;
+		p.bodyY = bodyY;
+		p.bodyForward = bodyForward;
+		return p;
+	}
+
+	// 構え: 両手で大剣を前に向ける(仕様書4.1 Idle)
+	BlockPose GuardPose()
+	{
+		return MakePose(
+			XMFLOAT3(0.08f, -0.15f, 0.0f),   // body
+			XMFLOAT3(0.0f, 0.15f, 0.0f),     // head
+			XMFLOAT3(-0.95f, 0.45f, -0.10f), // armL
+			XMFLOAT3(-0.85f, -0.35f, 0.10f), // armR
+			-0.22f, 0.18f,                   // legs
+			XMFLOAT3(1.95f, 0.0f, 0.0f),     // weapon
+			-0.05f, 0.0f);
+	}
+
+	BlockPose SampleKeys(const PoseKey* keys, int count, float t)
+	{
+		if (t <= keys[0].time) return keys[0].pose;
+		for (int i = 0; i < count - 1; i++)
+		{
+			const PoseKey& a = keys[i];
+			const PoseKey& b = keys[i + 1];
+			if (t <= b.time)
+			{
+				float u = (b.time > a.time) ? (t - a.time) / (b.time - a.time) : 1.0f;
+				float e;
+				switch (a.ease)
+				{
+				case 1: e = EaseOutCubic(u); break;
+				case 2: e = EaseInCubic(u); break;
+				default: e = SmoothStep01(u); break;
+				}
+				return BlockPose::Lerp(a.pose, b.pose, e);
+			}
+		}
+		return keys[count - 1].pose;
+	}
+
+	// ---- 1段目: 右から左への横斬り ----
+	BlockPose Combo1Pose(float t)
+	{
+		static bool init = false;
+		static PoseKey keys[5];
+		if (!init)
+		{
+			init = true;
+			keys[0] = { 0.00f, GuardPose(), 0 };
+			keys[1] = { 0.10f, MakePose(XMFLOAT3(0.05f, 0.60f, 0.0f), XMFLOAT3(0.0f, -0.40f, 0.0f),
+				XMFLOAT3(-1.20f, 0.90f, 0.0f), XMFLOAT3(-1.35f, 0.70f, 0.20f), -0.35f, 0.30f,
+				XMFLOAT3(2.75f, 0.0f, 0.15f), -0.10f, 0.0f), 1 };
+			keys[2] = { 0.24f, MakePose(XMFLOAT3(0.12f, -0.70f, 0.0f), XMFLOAT3(0.0f, 0.50f, 0.0f),
+				XMFLOAT3(-1.30f, -0.60f, 0.0f), XMFLOAT3(-1.45f, -1.00f, -0.10f), -0.55f, 0.40f,
+				XMFLOAT3(2.75f, 0.0f, 0.15f), -0.15f, 0.12f), 0 };
+			keys[3] = { 0.40f, MakePose(XMFLOAT3(0.10f, -0.60f, 0.0f), XMFLOAT3(0.0f, 0.45f, 0.0f),
+				XMFLOAT3(-1.20f, -0.55f, 0.0f), XMFLOAT3(-1.25f, -0.90f, -0.05f), -0.50f, 0.35f,
+				XMFLOAT3(2.70f, 0.0f, 0.10f), -0.12f, 0.10f), 0 };
+			keys[4] = { 0.52f, GuardPose(), 0 };
+		}
+		return SampleKeys(keys, 5, t);
+	}
+
+	// ---- 2段目: 左から右へ、少し斜め上へ斬り上げる ----
+	BlockPose Combo2Pose(float t)
+	{
+		static bool init = false;
+		static PoseKey keys[5];
+		if (!init)
+		{
+			init = true;
+			keys[0] = { 0.00f, MakePose(XMFLOAT3(0.10f, -0.60f, 0.0f), XMFLOAT3(0.0f, 0.45f, 0.0f),
+				XMFLOAT3(-1.20f, -0.60f, 0.0f), XMFLOAT3(-1.20f, -0.90f, -0.10f), -0.45f, 0.35f,
+				XMFLOAT3(2.75f, 0.0f, 0.0f), -0.12f, 0.0f), 0 };
+			keys[1] = { 0.11f, MakePose(XMFLOAT3(0.05f, -0.80f, 0.0f), XMFLOAT3(0.0f, 0.50f, 0.0f),
+				XMFLOAT3(-1.05f, -0.75f, 0.0f), XMFLOAT3(-1.15f, -1.05f, -0.35f), -0.40f, 0.35f,
+				XMFLOAT3(2.60f, 0.0f, -0.50f), -0.12f, 0.0f), 1 };
+			keys[2] = { 0.26f, MakePose(XMFLOAT3(0.10f, 0.75f, 0.0f), XMFLOAT3(0.0f, -0.45f, 0.0f),
+				XMFLOAT3(-1.70f, 1.10f, 0.0f), XMFLOAT3(-1.85f, 0.85f, 0.35f), 0.35f, -0.50f,
+				XMFLOAT3(2.60f, 0.0f, 0.50f), -0.10f, 0.14f), 0 };
+			keys[3] = { 0.42f, MakePose(XMFLOAT3(0.08f, 0.65f, 0.0f), XMFLOAT3(0.0f, -0.40f, 0.0f),
+				XMFLOAT3(-1.60f, 1.00f, 0.0f), XMFLOAT3(-1.75f, 0.75f, 0.30f), 0.30f, -0.45f,
+				XMFLOAT3(2.60f, 0.0f, 0.50f), -0.08f, 0.10f), 0 };
+			keys[4] = { 0.58f, GuardPose(), 0 };
+		}
+		return SampleKeys(keys, 5, t);
+	}
+
+	// ---- 3段目: 振りかぶって叩きつける(衝撃波) ----
+	BlockPose Combo3Pose(float t)
+	{
+		static bool init = false;
+		static PoseKey keys[6];
+		if (!init)
+		{
+			init = true;
+			keys[0] = { 0.00f, GuardPose(), 2 };
+			keys[1] = { 0.22f, MakePose(XMFLOAT3(-0.30f, 0.0f, 0.0f), XMFLOAT3(0.0f, 0.0f, 0.0f),
+				XMFLOAT3(-2.70f, 0.25f, -0.10f), XMFLOAT3(-2.70f, -0.20f, 0.10f), -0.30f, 0.25f,
+				XMFLOAT3(3.05f, 0.0f, 0.0f), 0.02f, 0.0f), 0 };
+			keys[2] = { 0.29f, MakePose(XMFLOAT3(-0.36f, 0.0f, 0.0f), XMFLOAT3(0.0f, 0.0f, 0.0f),
+				XMFLOAT3(-2.85f, 0.25f, -0.10f), XMFLOAT3(-2.85f, -0.20f, 0.10f), -0.30f, 0.25f,
+				XMFLOAT3(3.10f, 0.0f, 0.0f), 0.04f, 0.0f), 1 };
+			keys[3] = { 0.38f, MakePose(XMFLOAT3(0.55f, 0.0f, 0.0f), XMFLOAT3(-0.35f, 0.0f, 0.0f),
+				XMFLOAT3(-1.60f, 0.25f, 0.0f), XMFLOAT3(-1.55f, -0.15f, 0.0f), -0.75f, 0.55f,
+				XMFLOAT3(3.00f, 0.0f, 0.0f), -0.32f, 0.25f), 0 };
+			keys[4] = { 0.62f, MakePose(XMFLOAT3(0.48f, 0.0f, 0.0f), XMFLOAT3(-0.30f, 0.0f, 0.0f),
+				XMFLOAT3(-1.50f, 0.25f, 0.0f), XMFLOAT3(-1.45f, -0.15f, 0.0f), -0.70f, 0.50f,
+				XMFLOAT3(3.00f, 0.0f, 0.0f), -0.28f, 0.22f), 0 };
+			keys[5] = { 0.88f, GuardPose(), 0 };
+		}
+		return SampleKeys(keys, 6, t);
+	}
+
+	// ---- 強攻撃: 大きく構えて一瞬止まり、全力で叩きつける(仕様書6.2) ----
+	BlockPose HeavyPose(float t)
+	{
+		static bool init = false;
+		static PoseKey keys[6];
+		if (!init)
+		{
+			init = true;
+			keys[0] = { 0.00f, GuardPose(), 2 };
+			keys[1] = { 0.35f, MakePose(XMFLOAT3(-0.35f, 0.35f, 0.0f), XMFLOAT3(0.0f, -0.30f, 0.0f),
+				XMFLOAT3(-2.75f, 0.40f, -0.10f), XMFLOAT3(-2.75f, 0.10f, 0.25f), -0.45f, 0.45f,
+				XMFLOAT3(3.10f, 0.0f, 0.0f), 0.0f, 0.0f), 0 };
+			keys[2] = { 0.58f, MakePose(XMFLOAT3(-0.42f, 0.30f, 0.0f), XMFLOAT3(0.0f, -0.30f, 0.0f),
+				XMFLOAT3(-2.90f, 0.40f, -0.10f), XMFLOAT3(-2.90f, 0.10f, 0.25f), -0.45f, 0.45f,
+				XMFLOAT3(3.15f, 0.0f, 0.0f), 0.02f, 0.0f), 1 };
+			keys[3] = { 0.70f, MakePose(XMFLOAT3(0.65f, -0.05f, 0.0f), XMFLOAT3(-0.40f, 0.0f, 0.0f),
+				XMFLOAT3(-1.70f, 0.25f, 0.0f), XMFLOAT3(-1.65f, -0.10f, 0.0f), -0.85f, 0.60f,
+				XMFLOAT3(3.00f, 0.0f, 0.0f), -0.38f, 0.30f), 0 };
+			keys[4] = { 1.00f, MakePose(XMFLOAT3(0.58f, -0.05f, 0.0f), XMFLOAT3(-0.35f, 0.0f, 0.0f),
+				XMFLOAT3(-1.60f, 0.25f, 0.0f), XMFLOAT3(-1.55f, -0.10f, 0.0f), -0.80f, 0.55f,
+				XMFLOAT3(3.00f, 0.0f, 0.0f), -0.34f, 0.26f), 0 };
+			keys[5] = { 1.25f, GuardPose(), 0 };
+		}
+		return SampleKeys(keys, 6, t);
+	}
+
+	// ---- 回避・ガード・被弾(STEP05～07) ----
+	const float kDodgeDuration = 0.42f;
+	const float kDodgeSpeed = 15.0f;
+	const float kDodgeInvulnStart = 0.02f;  // 無敵時間(仕様書7章「短時間の無敵時間」)
+	const float kDodgeInvulnEnd = 0.30f;
+	const float kDodgeChargeTime = 0.8f;    // 回避1回分が回復するまでの時間(連続使用の制限)
+	const float kDodgeAttackCancel = 0.24f; // ここから先は回避→攻撃に繋げられる
+	const float kGuardMoveSpeed = 2.3f;
+	const float kParryWindow = 0.20f;       // Shiftを押してからこの時間内に攻撃を受けるとパリィ
+	const float kCounterDuration = 1.5f;    // パリィ後の反撃チャンス
+	const float kKnockdownDuration = 1.5f;
+
+	// 回避: 低く構えて駆け抜ける
+	BlockPose DodgePoseBase()
+	{
+		return MakePose(
+			XMFLOAT3(0.45f, 0.0f, 0.0f), XMFLOAT3(-0.30f, 0.0f, 0.0f),
+			XMFLOAT3(0.60f, 0.0f, -0.35f), XMFLOAT3(0.55f, 0.0f, 0.35f),
+			-0.90f, 0.75f, XMFLOAT3(1.60f, 0.0f, 0.0f), -0.22f, 0.0f);
+	}
+
+	// ガード: 大剣を体の前で横に構える(仕様書8.1)
+	BlockPose GuardPoseBase()
+	{
+		return MakePose(
+			XMFLOAT3(0.05f, -0.10f, 0.0f), XMFLOAT3(0.0f, 0.10f, 0.0f),
+			XMFLOAT3(-1.25f, 0.55f, 0.0f), XMFLOAT3(-1.25f, -0.55f, 0.0f),
+			-0.35f, 0.30f, XMFLOAT3(2.61f, 0.0f, 0.80f), -0.12f, 0.0f);
+	}
+
+	// 被弾: のけぞって両腕が開く
+	BlockPose HitPoseBase()
+	{
+		return MakePose(
+			XMFLOAT3(-0.35f, 0.0f, 0.12f), XMFLOAT3(-0.40f, 0.0f, 0.0f),
+			XMFLOAT3(-0.30f, 0.0f, -0.70f), XMFLOAT3(-0.40f, 0.0f, 0.60f),
+			0.30f, -0.25f, XMFLOAT3(1.95f, 0.0f, 0.0f), -0.06f, 0.0f);
+	}
+
+	// 倒れている間: 大の字
+	BlockPose LyingPose()
+	{
+		return MakePose(
+			XMFLOAT3(0.0f, 0.0f, 0.0f), XMFLOAT3(-0.2f, 0.0f, 0.0f),
+			XMFLOAT3(-0.2f, 0.0f, -1.0f), XMFLOAT3(-0.2f, 0.0f, 1.0f),
+			0.15f, -0.15f, XMFLOAT3(1.95f, 0.0f, 0.0f), 0.0f, 0.0f);
+	}
+
+	// 起き上がり: しゃがみ
+	BlockPose GetUpPose()
+	{
+		return MakePose(
+			XMFLOAT3(0.45f, 0.0f, 0.0f), XMFLOAT3(-0.3f, 0.0f, 0.0f),
+			XMFLOAT3(-0.6f, 0.3f, -0.3f), XMFLOAT3(-0.7f, -0.3f, 0.3f),
+			-1.0f, 0.6f, XMFLOAT3(1.95f, 0.0f, 0.0f), -0.30f, 0.0f);
+	}
+}
+
+// ---------------------------------------------------------------------------
 void Player::Init()
 {
-	m_Layer = 8;
+	BlockMesh::Init();
 
-	m_Position = s_SpawnPosition; // STEP01(stage2): was hardcoded {0,0,0} -- see Player.h's SetSpawnPosition() comment
+	BlockStyle style; // 既定値がプレイヤーの見た目(青い服+銀の大剣)
+	m_Model.SetStyle(style);
 
-	ModelRenderer* modelRenderer = AddComponent<ModelRenderer>();
-	modelRenderer->Load("model\\player.obj");
+	m_Pose = GuardPose();
+	m_State = State::Move;
+	m_Position = Vector3(0.0f, 0.0f, -7.0f);
+	m_Yaw = 0.0f;
 
-	Renderer::CreateVertexShader(&m_VertexShader, &m_VertexLayout, "shader\\unlitTextureVS.cso");
-	Renderer::CreatePixelShader(&m_PixelShader, "shader\\unlitTexturePS.cso");
-
-	m_JumpSE = AddComponent<Audio>();
-	m_JumpSE->Load("audio\\SE\\wan.mp3");
-
-	// STEP21: footstep loop + shared pickup one-shot -- see Player.h's
-	// comments on m_WalkSE/m_PickupSE for why pickup SE lives here instead
-	// of on Key/Item themselves.
-	m_WalkSE = AddComponent<Audio>();
-	m_WalkSE->Load("audio\\SE\\kawagutu_arukuoto.mp3");
-	// STEP23: "歩く音をでっかくしてほしい" -- STEP22's 0.45 (a reduction)
-	// turned out to be too quiet to hear at all, not too loud; boosted past
-	// the default 1.0. STEP24: no longer a direct SetVolume() -- 1.6f is now
-	// registered with SoundManager as this SE's "base volume", with the
-	// settings screen's SE-volume slider multiplying on top of it (see
-	// SoundManager::RegisterSe()).
-	SoundManager::RegisterSe(m_WalkSE, 1.6f);
-
-	m_PickupSE = AddComponent<Audio>();
-	m_PickupSE->Load("audio\\SE\\sei_ge_shinbun_toru01.mp3");
-	SoundManager::RegisterSe(m_PickupSE, 1.0f); // STEP24
-
-	m_Shadow = Manager::AddGameObject<Shadow>();
-	m_Shadow->SetScale({ 5.0f, 5.0f, 5.0f });
+	m_Model.SetTransform(XMFLOAT3(m_Position.x, m_Position.y, m_Position.z), m_Yaw, 1.0f);
+	m_Model.SetPose(m_Pose);
+	m_Model.UpdateMatrices();
 }
 
 void Player::Uninit()
 {
-	if (m_VertexLayout) { m_VertexLayout->Release(); m_VertexLayout = nullptr; }
-	if (m_VertexShader) { m_VertexShader->Release(); m_VertexShader = nullptr; }
-	if (m_PixelShader) { m_PixelShader->Release(); m_PixelShader = nullptr; }
-	if (m_JumpSE) { m_JumpSE->Uninit(); }
-	if (m_WalkSE) { SoundManager::Unregister(m_WalkSE); m_WalkSE->Uninit(); }
-	if (m_PickupSE) { SoundManager::Unregister(m_PickupSE); m_PickupSE->Uninit(); }
-
-
-	// STEP: 基底クラスのUninit()を呼び、AddComponent()で
-	// 追加したComponent(ModelRenderer/Audio等)の解放漏れを防ぐ。
+	BlockMesh::Uninit();
 	GameObject::Uninit();
 }
 
-// STEP21: called by Key::Update()/Item::Interact() on a successful pickup --
-// see Player.h's m_PickupSE comment for why the sound plays from here
-// instead of from the (about-to-be-destroyed) Key/Item object itself.
-void Player::PlayPickupSE()
+Vector3 Player::ReadMoveInput() const
 {
-	if (m_PickupSE) m_PickupSE->Play(false);
+	Camera* camera = Manager::GetGameObject<Camera>();
+	Vector3 forward = camera ? camera->GetFlatForward() : Vector3(0.0f, 0.0f, 1.0f);
+	Vector3 right = camera ? camera->GetFlatRight() : Vector3(1.0f, 0.0f, 0.0f);
+
+	Vector3 input(0.0f, 0.0f, 0.0f);
+	if (Input::GetKeyPress('W')) input += forward;
+	if (Input::GetKeyPress('S')) input -= forward;
+	if (Input::GetKeyPress('D')) input += right;
+	if (Input::GetKeyPress('A')) input -= right;
+
+	if (input.length() > 0.01f) input.normalize();
+	else input = Vector3(0.0f, 0.0f, 0.0f);
+	return input;
 }
 
 void Player::Update()
 {
-	// STEP03 (懐中電灯バッテリー仕様書 6.2 step1): 失敗が発生している間は通常の
-	// プレイヤー操作を全て止める(「永遠の通路」本実装前の暫定措置 -- 詳細は
-	// failureManager.cpp参照)。歩きループSEが鳴りっぱなしにならないよう先に止めてからreturn。
-	if (FailureManager::IsActive())
+	float dt = GameTime::Dt();
+
+	if (m_DemoMode)
 	{
-		if (m_WalkPlaying)
-		{
-			if (m_WalkSE) m_WalkSE->Stop();
-			m_WalkPlaying = false;
-		}
+		m_IdleTime += dt;
+		m_Pose = BlockPose::Lerp(m_Pose, BuildLocomotionPose(), Saturate(1.0f - expf(-14.0f * dt)));
+		m_Model.SetTransform(XMFLOAT3(m_Position.x, m_Position.y, m_Position.z), m_Yaw, 1.0f);
+		m_Model.SetPose(m_Pose);
+		m_Model.UpdateMatrices();
 		return;
 	}
 
-	// fixed-step dt (fine for a school-contest build; swap for a real delta time later)
-	float dt = 1.0f / 60.0f;
-
-	const float accel = 1.0f;
-	const float maxSpeed = 5.0f;
-	const float friction = 15.0f;
-	const float gravity = 60.0f;
-	const float jumpImpulse = 25.0f;
-
-	// --- Sprint (Shift) ---
-	const float sprintMultiplier = Input::GetKeyPress(VK_SHIFT) ? 2.0f : 1.0f;
-	const float currentAccel = accel * sprintMultiplier;
-	const float currentMaxSpeed = maxSpeed * sprintMultiplier;
-
-	// --- First-person: body yaw always matches the camera's look direction ---
-	Camera* camera = Manager::GetGameObject<Camera>();
-	float camYaw = camera ? camera->GetYaw() : 0.0f;
-	m_Rotation.y = camYaw;
-
-	Vector3 camForward(sinf(camYaw), 0.0f, cosf(camYaw));
-	Vector3 camRight(cosf(camYaw), 0.0f, -sinf(camYaw));
-
-	// --- Movement input (relative to view direction) ---
-	bool moving = false;
-	float inputX = 0.0f;
-	float inputZ = 0.0f;
-
-	if (Input::GetKeyPress('D')) { inputX += 1.0f; moving = true; } // right
-	if (Input::GetKeyPress('A')) { inputX -= 1.0f; moving = true; } // left
-	if (Input::GetKeyPress('W')) { inputZ += 1.0f; moving = true; } // forward
-	if (Input::GetKeyPress('S')) { inputZ -= 1.0f; moving = true; } // back
-
-	Vector3 moveDir = camForward * inputZ + camRight * inputX;
-	float moveLen = moveDir.length();
-	if (moveLen > 0.0001f)
+	// タイマー類
+	if (m_InvulnTimer > 0.0f) m_InvulnTimer -= dt;
+	if (m_CounterTimer > 0.0f) m_CounterTimer -= dt;
+	if (m_State != State::Dodge && m_DodgeCharges < (float)kMaxDodgeCharges)
 	{
-		moveDir.x /= moveLen;
-		moveDir.z /= moveLen;
+		m_DodgeCharges += dt / kDodgeChargeTime;
+		if (m_DodgeCharges > (float)kMaxDodgeCharges) m_DodgeCharges = (float)kMaxDodgeCharges;
 	}
 
-	// --- Ground check ---
-	const float groundEpsilon = 0.001f;
-	bool grounded = (m_Position.y <= groundEpsilon);
-	bool oldGround = m_Grounded;
-	m_Grounded = false;
+	bool canInput = m_InputEnabled && !m_Victory && m_State != State::Dead && Input::IsMouseCaptureEnabled();
+	bool attackPressed = canInput && Input::GetMouseLeftTrigger();
+	bool heavyPressed = canInput && Input::GetMouseRightTrigger();
+	bool dodgePressed = canInput && Input::GetKeyTrigger(VK_SPACE);
+	bool guardHeld = canInput && Input::GetKeyPress(VK_SHIFT);
+	bool guardPressed = canInput && Input::GetKeyTrigger(VK_SHIFT);
+	Vector3 moveInput = canInput ? ReadMoveInput() : Vector3(0.0f, 0.0f, 0.0f);
 
-	// STEP21: footstep SE loop -- only while actually moving on the ground
-	// (no phantom footsteps mid-air/mid-jump). Toggled only on the frame
-	// the state changes, same "Play(true) once / Stop() once" pattern
-	// Horror's heartbeat and LightTube's flicker SE both already use --
-	// calling Play(true) every frame would restart the loop constantly
-	// instead of actually looping it.
+	switch (m_State)
 	{
-		bool walking = moving && grounded;
-		if (walking && !m_WalkPlaying)
+	case State::Move:
+		UpdateMove(dt, moveInput, attackPressed, heavyPressed, dodgePressed, guardHeld, guardPressed);
+		break;
+	case State::Attack:
+		UpdateAttack(dt, moveInput, attackPressed, heavyPressed, dodgePressed, guardPressed);
+		break;
+	case State::Dodge:
+		UpdateDodge(dt, moveInput, attackPressed);
+		break;
+	case State::Guard:
+		UpdateGuard(dt, moveInput, attackPressed, heavyPressed, dodgePressed, guardHeld);
+		break;
+	case State::Hit:
+		m_HitTime += dt;
+		m_Velocity = m_Velocity * (1.0f - Saturate(10.0f * dt));
+		if (m_HitTime >= m_HitDuration) m_State = State::Move;
+		break;
+	case State::Knockdown:
+	{
+		float prevKnock = m_KnockTime;
+		m_KnockTime += dt;
+		m_Velocity = Vector3(0.0f, 0.0f, 0.0f);
+		// 地面に落ちた瞬間: 砂ぼこり + 小さな揺れ
+		if (prevKnock < 0.3f && m_KnockTime >= 0.3f)
 		{
-			if (m_WalkSE) m_WalkSE->Play(true);
-			m_WalkPlaying = true;
+			EffectManager* effects = EffectManager::Get();
+			if (effects) effects->SpawnDust(m_Position, 8, 0.6f);
+			Camera* camera = Manager::GetGameObject<Camera>();
+			if (camera) camera->AddShake(0.12f, 0.2f);
 		}
-		else if (!walking && m_WalkPlaying)
+		if (m_KnockTime >= kKnockdownDuration)
 		{
-			if (m_WalkSE) m_WalkSE->Stop();
-			m_WalkPlaying = false;
+			m_State = State::Move;
+			m_InvulnTimer = 0.4f; // 起き上がり直後は少しだけ無敵
 		}
+		break;
+	}
+	case State::Dead:
+		m_DeadTime += dt;
+		m_Velocity = Vector3(0.0f, 0.0f, 0.0f);
+		break;
 	}
 
-	if (grounded)
+	// 移動の反映 + アリーナの見えない壁 + ボスとの押し合い
+	m_Position += (m_Velocity + m_Push) * dt;
+	m_Push = m_Push * (1.0f - Saturate(6.0f * dt));
+	m_Position.y = 0.0f;
+	Arena::ClampToArena(m_Position, kRadius);
+	if (m_State != State::Dead && m_State != State::Knockdown) ResolveBossCollision();
+
+	// コンボ数は一定時間当てないとリセット
+	if (m_ComboTimer > 0.0f)
 	{
-		//m_Position.y = 0.0f;
-		//if (Input::GetKeyTrigger(VK_SPACE))
-		//{
-		//	m_Velocity.y = jumpImpulse;
-
-		//	m_Scale.x = 1.0f;
-		//	m_Scale.y = 1.5f;
-		//	m_Scale.z = 1.0f;
-		//}
-		//else
-		//{
-		//	m_Scale.x = 1.0f;
-		//	m_Scale.y = 1.0f;
-		//	m_Scale.z = 1.0f;
-
-		//}
-
-		if (!oldGround && m_Grounded)
+		m_ComboTimer -= dt;
+		if (m_ComboTimer <= 0.0f)
 		{
-			m_Scale.x = 1.0f;
-			m_Scale.y = 0.5f;
-			m_Scale.z = 1.0f;
+			m_ComboTimer = 0.0f;
+			m_ComboCount = 0;
 		}
 	}
 
-	// gravity
-	m_Velocity.y -= gravity * dt;
+	// 移動アニメーション
+	m_IdleTime += dt;
+	float speed = sqrtf(m_Velocity.x * m_Velocity.x + m_Velocity.z * m_Velocity.z);
+	float targetBlend = (m_State == State::Move) ? Saturate(speed / kMoveSpeed) : 0.0f;
+	m_MoveBlend += (targetBlend - m_MoveBlend) * Saturate(1.0f - expf(-10.0f * dt));
+	m_WalkPhase += dt * speed * 1.9f;
 
-	// horizontal velocity magnitude (used for friction)
-	Vector3 horizontalVel(m_Velocity.x, 0.0f, m_Velocity.z);
-	float hSpeed = std::sqrt(horizontalVel.x * horizontalVel.x + horizontalVel.z * horizontalVel.z);
-
-	if (grounded)
+	int step = (int)(m_WalkPhase / XM_PI);
+	if (step != m_LastStep)
 	{
-		if (moving)
+		m_LastStep = step;
+		if (m_MoveBlend > 0.6f)
 		{
-			// STEP: currentAccel/currentMaxSpeed(スプリント倍率込みで算出済み)が
-			// 宣言されているのに使われておらず、加速と上限速度のキャップには
-			// 常に素のmaxSpeedが使われていたため、Shiftを押しても実質的に
-			// 移動速度が上がらなかった(監査レポート参照)。両方をここで使う
-			// ことで、スプリント時に実際に最高速度が伸びるようにする。
-			m_Velocity.x += moveDir.x * currentAccel * 15.0f * dt;
-			m_Velocity.z += moveDir.z * currentAccel * 15.0f * dt;
-
-			float currentSpeed = std::sqrt(m_Velocity.x * m_Velocity.x + m_Velocity.z * m_Velocity.z);
-			if (currentSpeed > currentMaxSpeed)
-			{
-				float inv = currentMaxSpeed / currentSpeed;
-				m_Velocity.x *= inv;
-				m_Velocity.z *= inv;
-			}
-		}
-		else
-		{
-			// no input: decelerate with friction
-			if (hSpeed > 0.0f)
-			{
-				float decel = friction * dt;
-				if (decel >= hSpeed)
-				{
-					m_Velocity.x = 0.0f;
-					m_Velocity.z = 0.0f;
-				}
-				else
-				{
-					float inv = 1.0f / hSpeed;
-					m_Velocity.x -= m_Velocity.x * inv * decel;
-					m_Velocity.z -= m_Velocity.z * inv * decel;
-				}
-			}
+			EffectManager* effects = EffectManager::Get();
+			if (effects) effects->SpawnDust(m_Position, 1, 0.1f);
 		}
 	}
 
-	// integrate velocity into position
-	m_Position.x += m_Velocity.x * dt;
-	m_Position.y += m_Velocity.y * dt;
-	m_Position.z += m_Velocity.z * dt;
+	if (m_Victory && m_State != State::Attack) m_VictoryTime += GameTime::RealDt();
 
-	// floor collision
-	if (m_Position.y < 0.0f)
+	// ポーズ: 目標ポーズへなめらかに追従(攻撃・回避・被弾中は速く)
+	BlockPose target;
+	float follow = 14.0f;
+	switch (m_State)
 	{
-		m_Position.y = 0.0f;
-		if (m_Velocity.y < 0.0f) m_Velocity.y = 0.0f;
-		m_Grounded = true;
+	case State::Attack:    target = BuildAttackPose(); follow = 45.0f; break;
+	case State::Dodge:     target = BuildDodgePose();  follow = 30.0f; break;
+	case State::Guard:     target = BuildGuardPose();  follow = 30.0f; break;
+	case State::Hit:
+	case State::Knockdown:
+	case State::Dead:      target = BuildHitPose();    follow = 25.0f; break;
+	default:
+		target = m_Victory ? BuildVictoryPose() : BuildLocomotionPose();
+		break;
+	}
+	m_Pose = BlockPose::Lerp(m_Pose, target, Saturate(1.0f - expf(-follow * dt)));
+
+	// 強攻撃の溜め中は刃が光る(仕様書6.2「攻撃前に武器を構える」)/ 反撃チャンス中は刃が青く光る
+	BlockStyle style;
+	if (m_State == State::Attack && m_Attack == AttackType::Heavy)
+	{
+		float glow = SmoothStep01((m_AttackTime - 0.25f) / 0.30f) * (1.0f - SmoothStep01((m_AttackTime - 0.75f) / 0.25f));
+		style.bladeEdgeEmission = XMFLOAT3(style.bladeEdgeEmission.x + 0.9f * glow, style.bladeEdgeEmission.y + 0.6f * glow, style.bladeEdgeEmission.z + 0.25f * glow);
+		style.bladeEmission = XMFLOAT3(style.bladeEmission.x + 0.4f * glow, style.bladeEmission.y + 0.25f * glow, style.bladeEmission.z + 0.1f * glow);
+	}
+	if (m_CounterTimer > 0.0f)
+	{
+		float k = Saturate(m_CounterTimer / 0.4f) * (0.7f + 0.3f * sinf(m_IdleTime * 25.0f));
+		style.bladeEdgeEmission = XMFLOAT3(style.bladeEdgeEmission.x + 0.3f * k, style.bladeEdgeEmission.y + 0.6f * k, style.bladeEdgeEmission.z + 1.0f * k);
+	}
+	m_Model.SetStyle(style);
+
+	m_Model.SetTilt(GetKnockdownTilt(), 0.0f);
+	m_Model.SetTransform(XMFLOAT3(m_Position.x, m_Position.y, m_Position.z), m_Yaw, 1.0f);
+	m_Model.SetPose(m_Pose);
+	m_Model.UpdateMatrices();
+
+	if (m_State == State::Attack)
+	{
+		UpdateAttackAfterPose();
 	}
 
-	//if (!oldGround && m_Grounded)
-	//{
-	//	m_JumpSE->Play();
-	//}
-
-	// tree collision
-	// STEP: directionを正規化せずに使っていたため、押し出しベクトルの
-	// 大きさがlength(木の中心からの距離)に比例して変わってしまい、
-	// 木の中心(length=0)に近いほど押し出す力がゼロに近づいてプレイヤーが
-	// 抜け出せなくなる可能性があった。方向を正規化してから
-	// 残り食い込み量(1-length)をかけるようにする。
-	auto trees = Manager::GetGameObjects<Tree>();
-	for (auto tree : trees)
+	// 回避中は残像を置いていく(仕様書7章)
+	if (m_State == State::Dodge)
 	{
-		Vector3 direction = tree->GetPosition() - m_Position;
-		float length = direction.length();
-		if (length < 1.0f)
+		m_AfterImageTimer -= GameTime::RealDt();
+		if (m_AfterImageTimer <= 0.0f && m_DodgeTime < kDodgeInvulnEnd)
 		{
-			if (length > 0.0001f)
-			{
-				Vector3 pushDir = direction * ((1.0f - length) / length);
-				m_Position -= pushDir;
-			}
-			else
-			{
-				// 木の中心とほぼ完全に重なっている -- 正規化できないので
-				// 固定方向で押し出す(スタック防止)。
-				m_Position -= Vector3(1.0f, 0.0f, 0.0f) * (1.0f - length);
-			}
-		}
-	}
-
-	auto boxes = Manager::GetGameObjects<Box>();
-	const int kCollisionPasses = 4;
-	Vector3 prePush = m_Position;
-
-	for (int pass = 0; pass < kCollisionPasses; pass++)
-	{
-		Box* bestBox = nullptr;
-		Vector3 bestBoxPos{}, bestBoxScale{};
-		float bestPen = 0.0f;
-		char bestAxis = 0; // 'X' or 'Z' -- no 'T' (top) case, see above
-
-		for (auto box : boxes)
-		{
-			if (!box->IsBlocking()) continue; // e.g. a Door that's (fully) open
-
-			Vector3 boxPosition = box->GetPosition();
-			Vector3 boxScale = box->GetScale();
-
-			const float skin = 0.05f;
-			// STEP: Box::Draw()はtranslateを(pos.x, pos.y - scale.y, pos.z)に
-			// しており、見た目のY中心はpos.yそのものではない(box.h
-			// GetCollisionCenterY()参照)。Doorのように自前のDraw()で別の
-			// 慣習を使うサブクラスもあるため、boxPosition.yをそのまま使わず
-			// 各クラスが報告する実際の中心Yを使う(以前はpos.y中心の対称範囲を
-			// 使っていたため、Map.cpp/undergroundMap.cppで既に配置済みの
-			// 全てのBoxが当たり判定だけ1 scale.y分Y方向にズレていた)。
-			float boxCenterY = box->GetCollisionCenterY();
-			if (boxPosition.x - boxScale.x - skin < m_Position.x && m_Position.x < boxPosition.x + boxScale.x + skin &&
-				boxCenterY - boxScale.y - skin < m_Position.y && m_Position.y < boxCenterY + boxScale.y + skin &&
-				boxPosition.z - boxScale.z - skin < m_Position.z && m_Position.z < boxPosition.z + boxScale.z + skin)
-			{
-				float penX = boxScale.x - std::fabs(m_Position.x - boxPosition.x);
-				float penZ = boxScale.z - std::fabs(m_Position.z - boxPosition.z);
-
-				float minPen = std::min(penX, penZ);
-
-				if (bestBox == nullptr || minPen < bestPen)
-				{
-					bestBox = box;
-					bestBoxPos = boxPosition;
-					bestBoxScale = boxScale;
-					bestPen = minPen;
-					bestAxis = (minPen == penX) ? 'X' : 'Z';
-				}
-			}
-		}
-
-		if (bestBox == nullptr)
-		{
-			break; // nothing overlapping this pass -- fully resolved
-		}
-
-		const float pushClearance = 0.3f;
-
-		if (bestAxis == 'X')
-		{
-			if (m_Position.x < bestBoxPos.x)
-				m_Position.x = bestBoxPos.x - bestBoxScale.x - pushClearance;
-			else
-				m_Position.x = bestBoxPos.x + bestBoxScale.x + pushClearance;
-		}
-		else
-		{
-			if (m_Position.z < bestBoxPos.z)
-				m_Position.z = bestBoxPos.z - bestBoxScale.z - pushClearance;
-			else
-				m_Position.z = bestBoxPos.z + bestBoxScale.z + pushClearance;
+			m_AfterImageTimer = 0.045f;
+			EffectManager* effects = EffectManager::Get();
+			if (effects) effects->SpawnAfterImage(m_Model, XMFLOAT3(0.45f, 0.70f, 1.0f), 0.28f);
 		}
 	}
 
-	{
-		Vector3 pushDelta = m_Position - prePush;
-		float pushDist = pushDelta.length();
-		const float maxSanePush = 3.0f;
-		if (pushDist > maxSanePush)
-		{
-			m_Position = prePush;
-			m_Velocity.x = 0.0f;
-			m_Velocity.z = 0.0f;
-		}
-	}
-
-	//if (Input::GetKeyTrigger('M')) // fire (keep or remove later depending on the game design)
-	//{
-	//	DebugLog("Bullet Create\n");
-	//	Bullet* bullet = Manager::AddGameObject<Bullet>();
-	//	bullet->SetPosition(m_Position);
-	//	bullet->SetVelocity(GetForward() * 25.0f);
-	//}
-
-	if (m_Grounded)
-	{
-		m_MoveAnimetion += m_Velocity.length() * dt;
-		m_Scale.y += sinf(m_MoveAnimetion * 3.0f) * 0.05f;
-	}
-
-	Vector3 shadowPos = m_Position;
-	shadowPos.y = 0.05f;
-	m_Shadow->SetPosition(shadowPos);
-
-	GameObject::Update();
+	m_PrevBladeBase = FromXM(m_Model.GetBladeBase());
+	m_PrevBladeTip = FromXM(m_Model.GetBladeTip());
+	m_HasPrevBlade = true;
 }
 
+void Player::UpdateMove(float dt, const Vector3& moveInput, bool attackPressed, bool heavyPressed, bool dodgePressed, bool guardHeld, bool guardPressed)
+{
+	// 優先順位: 回避 > ガード > 攻撃 > 移動
+	if (dodgePressed && TryStartDodge(moveInput)) return;
+	if (guardHeld)
+	{
+		StartGuard(guardPressed);
+		return;
+	}
+	if (attackPressed)
+	{
+		StartAttack(AttackType::Combo1, moveInput);
+		return;
+	}
+	if (heavyPressed)
+	{
+		StartAttack(AttackType::Heavy, moveInput);
+		return;
+	}
+
+	Vector3 targetVelocity = moveInput * kMoveSpeed;
+	m_Velocity = m_Velocity + (targetVelocity - m_Velocity) * Saturate(1.0f - expf(-12.0f * dt));
+
+	if (moveInput.length() > 0.1f)
+	{
+		float targetYaw = atan2f(moveInput.x, moveInput.z);
+		m_Yaw = AngleLerp(m_Yaw, targetYaw, Saturate(1.0f - expf(-14.0f * dt)));
+	}
+}
+
+void Player::StartAttack(AttackType type, const Vector3& moveInput)
+{
+	m_State = State::Attack;
+	m_Attack = type;
+	m_AttackTime = 0.0f;
+	m_ComboQueued = false;
+	m_HeavyQueued = false;
+	m_AttackHitId = s_NextHitId++;
+	m_HitThisAttack = false;
+	m_ImpactDone = false;
+	m_SwingSoundDone = false;
+	m_GlintDone = false;
+
+	// 仕様書5.2「敵との距離が近い場合、攻撃方向を自動補正する」
+	m_AttackTargetYaw = m_Yaw;
+	Boss* boss = Manager::GetGameObject<Boss>();
+	bool aimed = false;
+	if (boss && !boss->IsDead())
+	{
+		Vector3 b = boss->GetPosition();
+		float dx = b.x - m_Position.x;
+		float dz = b.z - m_Position.z;
+		if (dx * dx + dz * dz < 8.0f * 8.0f)
+		{
+			m_AttackTargetYaw = atan2f(dx, dz);
+			aimed = true;
+		}
+	}
+	if (!aimed && moveInput.length() > 0.1f)
+	{
+		m_AttackTargetYaw = atan2f(moveInput.x, moveInput.z);
+	}
+
+	// 斬撃の色(重い攻撃ほど赤く・長く残る)
+	EffectManager* effects = EffectManager::Get();
+	if (effects)
+	{
+		SlashTrail& trail = effects->GetPlayerTrail();
+		switch (type)
+		{
+		case AttackType::Heavy:  trail.SetStyle(XMFLOAT3(1.0f, 0.62f, 0.28f), 1.25f, 0.17f); break;
+		case AttackType::Combo3: trail.SetStyle(XMFLOAT3(1.0f, 0.82f, 0.50f), 1.10f, 0.15f); break;
+		case AttackType::Combo2: trail.SetStyle(XMFLOAT3(0.65f, 0.85f, 1.0f), 1.05f, 0.13f); break;
+		default:                 trail.SetStyle(XMFLOAT3(0.70f, 0.88f, 1.0f), 1.0f, 0.12f); break;
+		}
+	}
+
+	m_Velocity = m_Velocity * 0.3f;
+}
+
+void Player::UpdateAttack(float dt, const Vector3& moveInput, bool attackPressed, bool heavyPressed, bool dodgePressed, bool guardPressed)
+{
+	const AttackData& a = GetGreatswordAttack(m_Attack);
+	m_AttackTime += dt;
+	float t = m_AttackTime;
+
+	// 攻撃判定が出ている間以外は、回避・ガードでキャンセルできる(仕様書6.1「コンボ中に攻撃をキャンセルして回避」)
+	bool cancelable = (t < a.activeStart - 0.02f) || (t > a.activeEnd + 0.02f);
+	if (cancelable)
+	{
+		if (dodgePressed && TryStartDodge(moveInput)) return;
+		if (guardPressed)
+		{
+			StartGuard(true);
+			return;
+		}
+	}
+
+	// 振りかぶりの間に敵の方へ向き直る
+	if (t < a.activeStart)
+	{
+		m_Yaw = AngleLerp(m_Yaw, m_AttackTargetYaw, Saturate(1.0f - expf(-25.0f * dt)));
+	}
+
+	// 踏み込み(攻撃中の前進)。敵に密着しすぎる場合は止める
+	float lunge = 0.0f;
+	if (t >= a.lungeStart && t <= a.lungeEnd && a.lungeEnd > a.lungeStart)
+	{
+		float u = (t - a.lungeStart) / (a.lungeEnd - a.lungeStart);
+		lunge = a.lungeSpeed * (1.0f - u) * 1.5f;
+
+		Boss* boss = Manager::GetGameObject<Boss>();
+		if (boss && !boss->IsDead())
+		{
+			Vector3 b = boss->GetPosition();
+			float dx = b.x - m_Position.x;
+			float dz = b.z - m_Position.z;
+			float stopDist = kRadius + boss->GetRadius() + 0.6f;
+			if (dx * dx + dz * dz < stopDist * stopDist) lunge = 0.0f;
+		}
+	}
+	m_Velocity = Vector3(sinf(m_Yaw), 0.0f, cosf(m_Yaw)) * lunge;
+
+	// 先行入力(仕様書6.1「攻撃中に次の入力を受け付ける」)
+	if (attackPressed && t >= a.bufferOpen) m_ComboQueued = true;
+	if (heavyPressed && t >= a.bufferOpen && m_Attack != AttackType::Heavy) m_HeavyQueued = true;
+
+	if (t >= a.chainPoint)
+	{
+		if (m_HeavyQueued)
+		{
+			StartAttack(AttackType::Heavy, moveInput);
+			return;
+		}
+		if (m_ComboQueued)
+		{
+			AttackType next = AttackType::Combo1;
+			if (m_Attack == AttackType::Combo1) next = AttackType::Combo2;
+			else if (m_Attack == AttackType::Combo2) next = AttackType::Combo3;
+			StartAttack(next, moveInput);
+			return;
+		}
+		// 後隙は移動入力でキャンセルできる
+		if (moveInput.length() > 0.1f && t >= a.chainPoint + 0.06f)
+		{
+			m_State = State::Move;
+			return;
+		}
+	}
+
+	if (t >= a.duration)
+	{
+		m_State = State::Move; // コンボ終了後は待機に戻る
+	}
+}
+
+void Player::UpdateAttackAfterPose()
+{
+	const AttackData& a = GetGreatswordAttack(m_Attack);
+	float t = m_AttackTime;
+
+	Vector3 base = FromXM(m_Model.GetBladeBase());
+	Vector3 tip = FromXM(m_Model.GetBladeTip());
+
+	EffectManager* effects = EffectManager::Get();
+
+	// 風切り音
+	if (!m_SwingSoundDone && t >= a.activeStart - 0.05f)
+	{
+		m_SwingSoundDone = true;
+		float pitch = 1.0f;
+		switch (m_Attack)
+		{
+		case AttackType::Combo1: pitch = 1.12f; break;
+		case AttackType::Combo2: pitch = 1.02f; break;
+		case AttackType::Combo3: pitch = 0.88f; break;
+		case AttackType::Heavy:  pitch = 0.76f; break;
+		default: break;
+		}
+		BattleSound::PlayGlobal(a.heavy ? BattleSe::SwingHeavy : BattleSe::Swing, pitch + RandomRange(-0.04f, 0.04f));
+	}
+
+	// 強攻撃: 構えた瞬間に刃先がきらっと光る
+	if (m_Attack == AttackType::Heavy && !m_GlintDone && t >= 0.45f)
+	{
+		m_GlintDone = true;
+		if (effects) effects->SpawnImpactFlash(tip, 0.9f, false);
+	}
+
+	// 斬撃の軌跡(判定区間の少し前後も含めて描く)
+	if (effects && t >= a.activeStart - 0.06f && t <= a.activeEnd + 0.05f)
+	{
+		effects->GetPlayerTrail().AddSample(base, tip, GameTime::Total());
+	}
+
+	// 攻撃判定は「判定ON～OFF」の間だけ(仕様書11.2)
+	if (!m_HitThisAttack && t >= a.activeStart && t <= a.activeEnd)
+	{
+		TryHit(a);
+	}
+
+	// 叩きつけの瞬間: 衝撃波
+	if (a.impactTime >= 0.0f && !m_ImpactDone && t >= a.impactTime)
+	{
+		m_ImpactDone = true;
+		DoImpact(a);
+	}
+}
+
+void Player::TryHit(const AttackData& a)
+{
+	Boss* boss = Manager::GetGameObject<Boss>();
+	if (!boss || !boss->CanBeHit()) return;
+
+	Vector3 capA, capB;
+	float capR;
+	boss->GetHurtCapsule(capA, capB, capR);
+
+	Vector3 base = FromXM(m_Model.GetBladeBase());
+	Vector3 tip = FromXM(m_Model.GetBladeTip());
+	float bladeR = m_Model.GetBladeRadius() + 0.08f;
+
+	// 前フレームの刃の位置から今の位置までを分割してチェック(速い振りのすり抜け防止)
+	const int steps = 4;
+	for (int i = 1; i <= steps; i++)
+	{
+		float s = (float)i / (float)steps;
+		Vector3 b = m_HasPrevBlade ? m_PrevBladeBase + (base - m_PrevBladeBase) * s : base;
+		Vector3 tp = m_HasPrevBlade ? m_PrevBladeTip + (tip - m_PrevBladeTip) * s : tip;
+
+		Vector3 hitPoint;
+		if (BladeVsCapsule(b, tp, bladeR, capA, capB, capR, hitPoint))
+		{
+			ApplyHit(a, hitPoint, 1.0f);
+			return;
+		}
+	}
+}
+
+void Player::ApplyHit(const AttackData& a, const Vector3& hitPoint, float damageScale)
+{
+	Boss* boss = Manager::GetGameObject<Boss>();
+	if (!boss) return;
+
+	m_HitThisAttack = true;
+
+	Vector3 bossPos = boss->GetPosition();
+	Vector3 dir(bossPos.x - m_Position.x, 0.0f, bossPos.z - m_Position.z);
+	if (dir.length() < 0.001f) dir = Vector3(sinf(m_Yaw), 0.0f, cosf(m_Yaw));
+	dir.normalize();
+
+	float damage = kPlayerBaseAttack * a.damageMul * damageScale * RandomRange(0.95f, 1.05f);
+	float breakValue = a.breakValue * damageScale;
+
+	// パリィ後の反撃(仕様書8.2「反撃チャンス発生」): 次の一撃が強くなる
+	bool counter = (m_CounterTimer > 0.0f);
+	if (counter)
+	{
+		damage *= 1.5f;
+		breakValue *= 1.5f;
+		m_CounterTimer = 0.0f;
+	}
+
+	HitInfo info;
+	info.damage = damage;
+	info.breakValue = breakValue;
+	info.knockback = a.knockback;
+	info.direction = dir;
+	info.point = hitPoint;
+	info.hitId = m_AttackHitId;
+	info.heavy = a.heavy;
+
+	if (!boss->TakeHit(info)) return;
+
+	if (counter) BattleHud::ShowNotice("COUNTER!", 0.9f);
+
+	// ---- ヒット演出(仕様書12章) ----
+	// ヒットストップ: 重い攻撃は完全に止める
+	GameTime::HitStop(a.hitStop, a.heavy ? 0.0f : 0.04f);
+
+	Camera* camera = Manager::GetGameObject<Camera>();
+	if (camera)
+	{
+		camera->AddShake(a.shake, a.shakeTime);
+		if (a.heavy) camera->AddFovKick(-0.07f);
+	}
+
+	EffectManager* effects = EffectManager::Get();
+	if (effects)
+	{
+		Vector3 tip = FromXM(m_Model.GetBladeTip());
+		Vector3 swing = tip - m_PrevBladeTip;
+		if (swing.length() < 0.001f) swing = dir;
+		swing.normalize();
+
+		Vector3 outward(hitPoint.x - bossPos.x, 0.0f, hitPoint.z - bossPos.z);
+		if (outward.length() < 0.001f) outward = dir * -1.0f;
+		outward.normalize();
+
+		Vector3 sparkDir = swing * 0.8f + outward * 0.7f + Vector3(0.0f, 0.25f, 0.0f);
+
+		effects->SpawnHitSparks(hitPoint, sparkDir, a.sparkCount, a.heavy);
+		effects->SpawnImpactFlash(hitPoint, a.heavy ? 1.7f : 1.1f, a.heavy);
+		effects->SpawnDamageNumber(hitPoint + Vector3(0.0f, 0.5f, 0.0f), (int)(damage + 0.5f), a.heavy);
+	}
+
+	if (a.heavy)
+	{
+		BattleSound::PlayGlobal(BattleSe::HitHeavy, RandomRange(0.78f, 0.86f));
+		BattleSound::PlayGlobal(BattleSe::Hit, RandomRange(1.15f, 1.25f), 0.6f);
+	}
+	else
+	{
+		float pitch = (m_Attack == AttackType::Combo1) ? 1.08f : 0.98f;
+		BattleSound::PlayGlobal(BattleSe::Hit, pitch + RandomRange(-0.05f, 0.05f));
+	}
+
+	m_ComboCount++;
+	m_ComboTimer = 2.5f;
+	if (m_ComboCount > m_MaxCombo) m_MaxCombo = m_ComboCount;
+	m_TotalHits++;
+	m_TotalDamage += damage;
+}
+
+void Player::DoImpact(const AttackData& a)
+{
+	Vector3 tip = FromXM(m_Model.GetBladeTip());
+	Vector3 forward(sinf(m_Yaw), 0.0f, cosf(m_Yaw));
+
+	Vector3 ground(tip.x, 0.0f, tip.z);
+	if (tip.y > 1.0f) ground = m_Position + forward * 2.2f; // 念のため(刃が地面に届いていないポーズの時)
+
+	EffectManager* effects = EffectManager::Get();
+	if (effects && a.shockwaveRadius > 0.0f)
+	{
+		effects->SpawnShockwave(ground, a.shockwaveRadius, a.heavy);
+		effects->SpawnHitSparks(ground + Vector3(0.0f, 0.1f, 0.0f), Vector3(0.0f, 1.0f, 0.0f), a.sparkCount / 2, a.heavy);
+	}
+
+	Camera* camera = Manager::GetGameObject<Camera>();
+	if (camera) camera->AddShake(a.shake * 0.8f, a.shakeTime + 0.1f);
+
+	BattleSound::PlayGlobal(BattleSe::Impact, a.heavy ? 0.80f : 1.0f);
+
+	// 刃が外れても、衝撃波の範囲にボスがいれば少しダメージ
+	if (!m_HitThisAttack && a.shockwaveRadius > 0.0f)
+	{
+		Boss* boss = Manager::GetGameObject<Boss>();
+		if (boss && boss->CanBeHit())
+		{
+			Vector3 b = boss->GetPosition();
+			float dx = b.x - ground.x;
+			float dz = b.z - ground.z;
+			float reach = a.shockwaveRadius * 0.55f + boss->GetRadius();
+			if (dx * dx + dz * dz <= reach * reach)
+			{
+				ApplyHit(a, FromXM(boss->GetChestPosition()), 0.6f);
+			}
+		}
+	}
+}
+
+void Player::ResolveBossCollision()
+{
+	Boss* boss = Manager::GetGameObject<Boss>();
+	if (!boss || boss->IsDead()) return;
+
+	Vector3 b = boss->GetPosition();
+	float dx = m_Position.x - b.x;
+	float dz = m_Position.z - b.z;
+	float dist = sqrtf(dx * dx + dz * dz);
+	float minDist = kRadius + boss->GetRadius();
+	if (dist < minDist)
+	{
+		if (dist < 0.0001f)
+		{
+			dx = -sinf(m_Yaw);
+			dz = -cosf(m_Yaw);
+			dist = 1.0f;
+		}
+		float push = minDist - dist;
+		m_Position.x += dx / dist * push;
+		m_Position.z += dz / dist * push;
+		Arena::ClampToArena(m_Position, kRadius);
+	}
+}
+
+BlockPose Player::BuildLocomotionPose() const
+{
+	BlockPose idle = GuardPose();
+	float breath = sinf(m_IdleTime * 2.2f);
+	idle.bodyY += breath * 0.02f;
+	idle.armR.x += breath * 0.03f;
+	idle.armL.x += breath * 0.03f;
+
+	BlockPose run = GuardPose();
+	float s = sinf(m_WalkPhase);
+	run.legL.x = -s * 0.8f;
+	run.legR.x = s * 0.8f;
+	run.body.x = 0.22f;
+	run.body.z = s * 0.04f;
+	run.head.x = -0.12f;
+	run.bodyY = -0.04f - fabsf(cosf(m_WalkPhase)) * 0.06f;
+	run.armR.x = -0.75f + s * 0.08f;
+	run.armL.x = -0.85f + s * 0.08f;
+
+	return BlockPose::Lerp(idle, run, m_MoveBlend);
+}
+
+BlockPose Player::BuildAttackPose() const
+{
+	switch (m_Attack)
+	{
+	case AttackType::Combo1: return Combo1Pose(m_AttackTime);
+	case AttackType::Combo2: return Combo2Pose(m_AttackTime);
+	case AttackType::Combo3: return Combo3Pose(m_AttackTime);
+	case AttackType::Heavy:  return HeavyPose(m_AttackTime);
+	default: break;
+	}
+	return GuardPose();
+}
+
+BlockPose Player::BuildVictoryPose() const
+{
+	// 勝利: 剣を高く掲げる
+	float t = SmoothStep01(m_VictoryTime / 0.6f);
+	BlockPose up = MakePose(XMFLOAT3(-0.10f, 0.0f, 0.0f), XMFLOAT3(-0.25f, 0.0f, 0.0f),
+		XMFLOAT3(-0.15f, 0.0f, -0.35f), XMFLOAT3(-2.95f, 0.0f, 0.25f), 0.0f, 0.0f,
+		XMFLOAT3(3.10f, 0.0f, 0.0f), 0.0f, 0.0f);
+	return BlockPose::Lerp(GuardPose(), up, t);
+}
+
+// ---------------------------------------------------------------------------
+// STEP05: 回避
+// ---------------------------------------------------------------------------
+bool Player::TryStartDodge(const Vector3& moveInput)
+{
+	if (m_DodgeCharges < 1.0f) return false; // 連続使用の制限(仕様書7章)
+	m_DodgeCharges -= 1.0f;
+
+	// 入力方向へ。入力が無ければ後ろへ下がる(仕様書7章: 前方/左/右/後方)
+	if (moveInput.length() > 0.1f)
+	{
+		m_DodgeDir = moveInput;
+	}
+	else
+	{
+		m_DodgeDir = Vector3(-sinf(m_Yaw), 0.0f, -cosf(m_Yaw));
+	}
+	m_DodgeDir.normalize();
+
+	m_State = State::Dodge;
+	m_DodgeTime = 0.0f;
+	m_AfterImageTimer = 0.0f;
+	m_Yaw = atan2f(m_DodgeDir.x, m_DodgeDir.z);
+
+	EffectManager* effects = EffectManager::Get();
+	if (effects) effects->SpawnDust(m_Position, 4, 0.3f);
+	BattleSound::PlayGlobal(BattleSe::Dodge, RandomRange(1.25f, 1.4f));
+
+	Camera* camera = Manager::GetGameObject<Camera>();
+	if (camera) camera->AddFovKick(0.04f);
+	return true;
+}
+
+void Player::UpdateDodge(float dt, const Vector3& moveInput, bool attackPressed)
+{
+	m_DodgeTime += dt;
+	float u = Saturate(m_DodgeTime / kDodgeDuration);
+	float k = (1.0f - u);
+	m_Velocity = m_DodgeDir * (kDodgeSpeed * k * k);
+
+	// 回避の後半から攻撃に繋げられる(回避攻撃)
+	if (attackPressed && m_DodgeTime >= kDodgeAttackCancel)
+	{
+		StartAttack(AttackType::Combo1, moveInput);
+		return;
+	}
+
+	if (m_DodgeTime >= kDodgeDuration)
+	{
+		m_State = State::Move;
+		m_Velocity = m_Velocity * 0.3f;
+	}
+}
+
+bool Player::IsDodgeInvulnerable() const
+{
+	return m_State == State::Dodge && m_DodgeTime >= kDodgeInvulnStart && m_DodgeTime <= kDodgeInvulnEnd;
+}
+
+// ---------------------------------------------------------------------------
+// STEP06: ガード・パリィ
+// ---------------------------------------------------------------------------
+void Player::StartGuard(bool fresh)
+{
+	m_State = State::Guard;
+	// 押した瞬間からパリィの受付が始まる。押しっぱなしで入った場合はパリィにならない
+	m_GuardTime = fresh ? 0.0f : 1.0f;
+}
+
+void Player::FaceBoss(float dt, float speed)
+{
+	Boss* boss = Manager::GetGameObject<Boss>();
+	if (!boss || boss->IsDead()) return;
+	Vector3 b = boss->GetPosition();
+	float dx = b.x - m_Position.x;
+	float dz = b.z - m_Position.z;
+	if (dx * dx + dz * dz < 0.0001f) return;
+	m_Yaw = AngleLerp(m_Yaw, atan2f(dx, dz), Saturate(1.0f - expf(-speed * dt)));
+}
+
+void Player::UpdateGuard(float dt, const Vector3& moveInput, bool attackPressed, bool heavyPressed, bool dodgePressed, bool guardHeld)
+{
+	m_GuardTime += dt;
+
+	if (dodgePressed && TryStartDodge(moveInput)) return;
+	if (attackPressed)
+	{
+		StartAttack(AttackType::Combo1, moveInput);
+		return;
+	}
+	if (heavyPressed)
+	{
+		StartAttack(AttackType::Heavy, moveInput);
+		return;
+	}
+	if (!guardHeld)
+	{
+		m_State = State::Move;
+		return;
+	}
+
+	// 構えたままゆっくり動ける。常に敵の方を向く
+	Vector3 targetVelocity = moveInput * kGuardMoveSpeed;
+	m_Velocity = m_Velocity + (targetVelocity - m_Velocity) * Saturate(1.0f - expf(-12.0f * dt));
+	FaceBoss(dt, 15.0f);
+}
+
+// ---------------------------------------------------------------------------
+// STEP07: ボスの攻撃を受ける
+// ---------------------------------------------------------------------------
+void Player::GetHurtCapsule(Vector3& outA, Vector3& outB, float& outRadius) const
+{
+	outA = Vector3(m_Position.x, 0.35f, m_Position.z);
+	outB = Vector3(m_Position.x, 1.55f, m_Position.z);
+	outRadius = kRadius;
+}
+
+HitResult Player::ReceiveBossAttack(const BossHitInfo& hit)
+{
+	if (m_DemoMode || m_State == State::Dead) return HitResult::Ignored;
+	if (hit.hitId == m_LastBossHitId) return HitResult::Ignored;
+	m_LastBossHitId = hit.hitId;
+
+	if (m_InvulnTimer > 0.0f || m_State == State::Knockdown) return HitResult::Ignored;
+
+	// 回避の無敵時間で避けた = 回避成功
+	if (IsDodgeInvulnerable())
+	{
+		m_DodgeSuccessCount++;
+		BattleHud::ShowNotice("回避成功", 0.8f);
+		GameTime::SlowMotion(0.30f, 0.45f);
+		EffectManager* effects = EffectManager::Get();
+		if (effects) effects->SpawnAfterImage(m_Model, XMFLOAT3(0.6f, 0.9f, 1.0f), 0.5f);
+		BattleSound::PlayGlobal(BattleSe::Dodge, 1.6f, 0.8f);
+		return HitResult::Dodged;
+	}
+
+	if (m_State == State::Guard)
+	{
+		// 正面(左右100度くらい)からの攻撃だけ防げる
+		Vector3 forward(sinf(m_Yaw), 0.0f, cosf(m_Yaw));
+		Vector3 toAttacker = hit.direction * -1.0f;
+		if (Vector3::dot(forward, toAttacker) >= -0.17f)
+		{
+			if (m_GuardTime <= kParryWindow)
+			{
+				OnParry(hit);
+				return HitResult::Parried;
+			}
+			OnGuard(hit);
+			return HitResult::Guarded;
+		}
+	}
+
+	OnDamaged(hit);
+	return HitResult::Hit;
+}
+
+void Player::OnParry(const BossHitInfo& hit)
+{
+	// 仕様書8.2: 大量の火花・一瞬スローモーション・金属音を強調・敵が体勢を崩す・反撃チャンス
+	m_ParryCount++;
+	m_CounterTimer = kCounterDuration;
+	m_GuardTime = 1.0f; // 同じ構えのまま2回目はパリィにならない
+	m_Push = hit.direction * 1.5f;
+
+	GameTime::HitStop(0.10f, 0.0f);
+	GameTime::SlowMotion(0.55f, 0.2f);
+
+	Camera* camera = Manager::GetGameObject<Camera>();
+	if (camera)
+	{
+		camera->AddShake(0.22f, 0.3f);
+		camera->AddFovKick(-0.14f);
+	}
+
+	EffectManager* effects = EffectManager::Get();
+	if (effects)
+	{
+		Vector3 up(0.0f, 0.4f, 0.0f);
+		effects->SpawnSparks(hit.point, hit.direction * -1.0f + up, 60, SparkStyle::Parry, 1.2f);
+		effects->SpawnSparks(hit.point, hit.direction + up, 25, SparkStyle::Heavy);
+		effects->SpawnColoredFlash(hit.point, 2.4f, XMFLOAT3(0.75f, 0.9f, 1.0f), 0.22f);
+	}
+
+	BattleSound::PlayGlobal(BattleSe::Parry, 1.9f);
+	BattleSound::PlayGlobal(BattleSe::Guard, 1.35f, 0.8f);
+	BattleSound::PlayGlobal(BattleSe::Impact, 1.3f, 0.7f);
+
+	BattleHud::ShowNotice("PARRY!", 1.0f);
+	BattleHud::FlashScreen(1.0f, 1.0f, 1.0f, 0.35f);
+}
+
+void Player::OnGuard(const BossHitInfo& hit)
+{
+	// 仕様書8.1: 被ダメージ軽減・火花・金属音・小さなカメラ振動
+	float chip = hit.damage * 0.15f;
+	m_Hp -= chip;
+	if (m_Hp < 1.0f) m_Hp = 1.0f; // ガードの削りでは倒れない
+	m_DamageTaken += chip;
+
+	m_Push = hit.direction * (hit.heavy ? 6.0f : 3.5f);
+
+	Camera* camera = Manager::GetGameObject<Camera>();
+	if (camera) camera->AddShake(hit.heavy ? 0.18f : 0.1f, 0.15f);
+	GameTime::HitStop(0.05f, 0.05f);
+
+	EffectManager* effects = EffectManager::Get();
+	if (effects)
+	{
+		effects->SpawnSparks(hit.point, hit.direction * -1.0f + Vector3(0.0f, 0.5f, 0.0f), 18, SparkStyle::Normal);
+		effects->SpawnImpactFlash(hit.point, 0.9f, false);
+	}
+	BattleSound::PlayGlobal(BattleSe::Guard, RandomRange(1.45f, 1.6f));
+
+	// 重い攻撃はガードしても体勢が崩れる
+	if (hit.heavy)
+	{
+		m_State = State::Hit;
+		m_HitTime = 0.0f;
+		m_HitDuration = 0.45f;
+		m_Velocity = Vector3(0.0f, 0.0f, 0.0f);
+	}
+}
+
+void Player::OnDamaged(const BossHitInfo& hit)
+{
+	m_Hp -= hit.damage;
+	m_DamageTaken += hit.damage;
+	m_ComboCount = 0;
+	m_ComboTimer = 0.0f;
+	m_CounterTimer = 0.0f;
+	m_Velocity = Vector3(0.0f, 0.0f, 0.0f);
+
+	// 攻撃してきた方を向く(後ろへ倒れる見た目になる)
+	m_Yaw = atan2f(-hit.direction.x, -hit.direction.z);
+
+	EffectManager* effects = EffectManager::Get();
+	if (effects)
+	{
+		effects->SpawnSparks(hit.point, hit.direction + Vector3(0.0f, 0.4f, 0.0f), hit.heavy ? 30 : 18, SparkStyle::Damage);
+		effects->SpawnColoredFlash(hit.point, hit.heavy ? 1.6f : 1.1f, XMFLOAT3(1.0f, 0.35f, 0.25f), 0.12f);
+	}
+	BattleSound::PlayGlobal(BattleSe::PlayerHit, hit.heavy ? 0.7f : 0.85f);
+	GameTime::HitStop(hit.heavy ? 0.09f : 0.06f, 0.03f);
+
+	Camera* camera = Manager::GetGameObject<Camera>();
+	if (camera) camera->AddShake(hit.heavy ? 0.35f : 0.2f, 0.25f);
+	BattleHud::FlashScreen(0.8f, 0.05f, 0.05f, hit.heavy ? 0.45f : 0.3f);
+
+	if (m_Hp <= 0.0f)
+	{
+		m_Hp = 0.0f;
+		m_State = State::Dead;
+		m_DeadTime = 0.0f;
+		m_Push = hit.direction * 7.0f;
+		Battle::NotifyPlayerDefeated();
+		return;
+	}
+
+	if (hit.heavy)
+	{
+		// 吹き飛び(仕様書4.1 Knockback)
+		m_State = State::Knockdown;
+		m_KnockTime = 0.0f;
+		m_Push = hit.direction * 8.0f;
+	}
+	else
+	{
+		m_State = State::Hit;
+		m_HitTime = 0.0f;
+		m_HitDuration = 0.38f;
+		m_Push = hit.direction * (hit.knockback * 0.6f);
+		m_InvulnTimer = 0.25f;
+	}
+}
+
+// ---------------------------------------------------------------------------
+// ポーズ(STEP05～07)
+// ---------------------------------------------------------------------------
+BlockPose Player::BuildDodgePose() const
+{
+	BlockPose p = DodgePoseBase();
+	// 抜けきる直前に体を起こす
+	float k = SmoothStep01((m_DodgeTime - 0.28f) / 0.14f);
+	return BlockPose::Lerp(p, GuardPose(), k);
+}
+
+BlockPose Player::BuildGuardPose() const
+{
+	BlockPose p = GuardPoseBase();
+	// パリィ受付中は少し前に押し出す(構えた瞬間がわかるように)
+	float k = 1.0f - Saturate(m_GuardTime / kParryWindow);
+	p.body.x += 0.10f * k;
+	p.bodyForward += 0.08f * k;
+
+	float s = sinf(m_WalkPhase);
+	float moving = Saturate(sqrtf(m_Velocity.x * m_Velocity.x + m_Velocity.z * m_Velocity.z) / kGuardMoveSpeed);
+	p.legL.x += -s * 0.35f * moving;
+	p.legR.x += s * 0.35f * moving;
+	return p;
+}
+
+BlockPose Player::BuildHitPose() const
+{
+	if (m_State == State::Hit)
+	{
+		float k = 1.0f - SmoothStep01(m_HitTime / m_HitDuration);
+		return BlockPose::Lerp(GuardPose(), HitPoseBase(), k);
+	}
+	if (m_State == State::Dead)
+	{
+		return LyingPose();
+	}
+
+	// Knockdown: 吹き飛ぶ → 倒れている → しゃがんで起き上がる
+	float t = m_KnockTime;
+	if (t < 0.45f) return HitPoseBase();
+	if (t < 1.05f) return LyingPose();
+	float k = SmoothStep01((t - 1.05f) / 0.3f);
+	BlockPose p = BlockPose::Lerp(LyingPose(), GetUpPose(), k);
+	float k2 = SmoothStep01((t - 1.30f) / 0.2f);
+	return BlockPose::Lerp(p, GuardPose(), k2);
+}
+
+float Player::GetKnockdownTilt() const
+{
+	// 足元を軸に後ろへ倒れる(マイナス = 後ろ)
+	if (m_State == State::Dead)
+	{
+		return -1.45f * EaseOutCubic(m_DeadTime / 0.6f);
+	}
+	if (m_State != State::Knockdown) return 0.0f;
+
+	float t = m_KnockTime;
+	if (t < 0.30f) return -0.9f * EaseOutCubic(t / 0.30f);
+	if (t < 0.45f) return -0.9f - 0.55f * SmoothStep01((t - 0.30f) / 0.15f);
+	if (t < 1.05f) return -1.45f;
+	return -1.45f * (1.0f - SmoothStep01((t - 1.05f) / 0.40f));
+}
 
 void Player::Draw()
 {
-	const bool kDrawBody = false;
-	if (!kDrawBody)
-	{
-		return;
-	}
-
-	Renderer::GetDeviceContext()->IASetInputLayout(m_VertexLayout);
-
-	Renderer::GetDeviceContext()->VSSetShader(m_VertexShader, NULL, 0);
-	Renderer::GetDeviceContext()->PSSetShader(m_PixelShader, NULL, 0);
-
-	XMMATRIX world, scale, rot, trans;
-	scale = XMMatrixScaling(m_Scale.x, m_Scale.y, m_Scale.z);
-	rot = XMMatrixRotationRollPitchYaw(m_Rotation.x, m_Rotation.y + XM_PI, m_Rotation.z);
-	trans = XMMatrixTranslation(m_Position.x, m_Position.y, m_Position.z);
-	world = scale * rot * trans;
-
-	Renderer::SetWorldMatrix(world);
-
-	GameObject::Draw();
+	m_Model.Draw();
 }
