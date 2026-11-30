@@ -5,6 +5,8 @@
 #include "Input.h"
 #include "result.h"
 #include "gameSettings.h" // STEP: SetStageCleared() moved here from result.cpp
+#include "light.h" // STEP-Result(リザルト画面仕様書 STEP01): 懐中電灯残量を結果確定時に記録
+#include "gameStats.h"
 #include "interact.h"
 #include "renderer.h"
 #include "modelRenderer.h"
@@ -107,6 +109,14 @@ void Door::Update()
 		// SetStageCleared(0)を呼んでいた。扉の方で自分のステージ番号を
 		// 記録するようにする(result.cppからは削除 -- 下記参照)。
 		GameSettings::SetStageCleared(m_ExitStageIndex);
+
+		// STEP-Result(リザルト画面仕様書 STEP01): LightはResultシーンに
+		// 切り替わると他のGameObjectと一緒に破棄されるため、まだ生きている
+		// 今のうちに残量を記録しておく。
+		Light* light = Manager::GetGameObject<Light>();
+		GameStats::RecordFinalBatteryPercent(light ? light->GetBatteryPercent() : 0.0f);
+		GameStats::SetFinalLocation(m_ExitStageIndex == 0 ? "地上 - 廃墟の出口" : "地下 - 脱出口");
+		GameStats::SetOutcomeFailed(false, nullptr);
 
 		Manager::ChangeScene<result>(0.5f);
 	}

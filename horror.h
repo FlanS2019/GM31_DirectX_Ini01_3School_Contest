@@ -44,6 +44,9 @@ private:
 	bool m_BlackoutActive = false;
 	float m_BlackoutTimer = 0.0f;
 	bool m_BlackoutPrevFlashlightOn = false;
+	// STEP-fix(地下発電機室・演出わかりにくい対策): 人影は停電開始から少し
+	// 遅らせて出すため、1プレイで1回だけ出すためのラッチを別で持つ。
+	bool m_BlackoutFigureSpawned = false;
 	void CheckBlackoutTrigger();
 	void UpdateBlackoutEvent();
 

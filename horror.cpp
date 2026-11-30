@@ -6,8 +6,9 @@
 #include "manager.h"
 #include "soundManager.h"
 #include "gameSettings.h"
+#include "gameStats.h" // STEP-Result(リザルト画面仕様書 STEP01): 恐怖イベント数のカウント
 #include "player.h"
-#include "camera.h" // STEP-fix(ホラー追加): 停電演出で人影の進行方向を決めるのに使う
+#include "camera.h" // STEP-fix(ラウンド4: 視点正面に出す対策で使用)
 #include "distantFigure.h" // STEP-fix(ホラー追加) 
 #include <cstdlib>
 
@@ -57,13 +58,42 @@ namespace
 	// 無しにしてある部屋で、停電演出と相性がいい)。GridCellCenter()自体は
 	// undergroundMap.cppの無名namespace内に閉じているため、同じ式
 	// (x=(col-9/2+0.5)*4, z=4.3+row*4+2)で部屋の範囲をここに直接計算する --
-	// undergroundMap.cpp/hを変更せずに済む。
+	// undergroundMap.cpp/hを変更せずに済む。InGeneratorRoom()と下の人影
+	// スポーン位置計算の両方がこの範囲を使うので、ここで名前を付けておく。
+	const float kGenRoomMinX = -12.3f;
+	const float kGenRoomMaxX = -3.7f;
+	const float kGenRoomMinZ = 35.8f;
+	const float kGenRoomMaxZ = 44.8f;
+
 	const float kBlackoutDuration = 5.0f;
 
 	bool InGeneratorRoom(const Vector3& pos)
 	{
-		return pos.x > -12.3f && pos.x < -3.7f && pos.z > 35.8f && pos.z < 44.8f;
+		return pos.x > kGenRoomMinX && pos.x < kGenRoomMaxX && pos.z > kGenRoomMinZ && pos.z < kGenRoomMaxZ;
 	}
+
+	float ClampF(float v, float lo, float hi)
+	{
+		if (v < lo) return lo;
+		if (v > hi) return hi;
+		return v;
+	}
+
+	// STEP-fix(ラウンド4: 発電機室の停電演出・わかりにくい対策その2): 前回は
+	// 「向きに依存しない固定ワールド座標」の一本道に変えたが、固定ルートは
+	// 部屋の西端寄りの一箇所だけなので、プレイヤーが別の方向(廊下側など)を
+	// 向いたままだとそれが視界に入らず、結局気づきにくいことがあると
+	// ユーザーから報告(スクリーンショット添付)。カメラが「今向いている
+	// 方向の少し先」を中心に、その場で視界を横切る形で出すように変更する --
+	// どちらを向いていても必ず視界内に出現し、かつ「スーッと通り抜ける」
+	// 横切りの動きも両立できる。発電機室の壁の外に出てしまわないよう、
+	// 中心点・始点終点とも部屋の範囲内にクランプする。
+	const float kBlackoutFigureDelay = 1.0f;      // 停電開始からすぐだと見落としやすいので、一拍溜めてから出す
+	const float kBlackoutFigureDuration = 3.0f;   // 横切るのにかける時間(5秒の停電の中で1→4秒あたり)
+	const float kFigureCrossY = 0.3f;             // 足元の高さ
+	const float kFigureViewDistance = 7.0f;       // カメラの少し先(奥行き)に出す
+	const float kFigureCrossHalfWidth = 5.0f;     // 視界を横切る半幅(左右合計で約10m分動く)
+	const float kFigureRoomMargin = 1.0f;         // 中心点が壁際に寄りすぎないための余白
 }
 
 void Horror::Init()
@@ -157,6 +187,9 @@ void Horror::TriggerJumpScare()
 {
 	if (m_ScareSting) m_ScareSting->Play(false);
 	m_FlashTimer = m_FlashDuration;
+
+	// STEP-Result(リザルト画面仕様書 STEP01): 「恐怖イベント」カウント。
+	GameStats::NotifyFearEvent();
 }
 
 void Horror::CheckProximityScares()
@@ -208,6 +241,9 @@ void Horror::UpdateGlitchEvent()
 
 			Light* light = Manager::GetGameObject<Light>();
 			if (light) light->StartFlicker();
+
+			// STEP-Result(リザルト画面仕様書 STEP01): 「恐怖イベント」カウント。
+			GameStats::NotifyFearEvent();
 		}
 		return;
 	}
@@ -249,6 +285,10 @@ void Horror::CheckBlackoutTrigger()
 	m_BlackoutTriggered = true;
 	m_BlackoutActive = true;
 	m_BlackoutTimer = kBlackoutDuration;
+	m_BlackoutFigureSpawned = false;
+
+	// STEP-Result(リザルト画面仕様書 STEP01): 「恐怖イベント」カウント。
+	GameStats::NotifyFearEvent();
 
 	// 懐中電灯を強制消灯 -- Horror::Update()先頭のwantHeartbeat判定が
 	// 「懐中電灯OFF中」を見て自動的に心拍ループを鳴らしてくれる(既存の
@@ -261,21 +301,9 @@ void Horror::CheckBlackoutTrigger()
 	// SoundManager側の倍率(s_BgmDuck)だけでBGMを一時的に無音にする。
 	SoundManager::SetBgmDuck(0.0f);
 
-	// プレイヤーの視界の少し先、左右に横切る人影(DistantFigure)を1体だけ出す。
-	Camera* camera = Manager::GetGameObject<Camera>();
-	if (camera)
-	{
-		Vector3 playerPos = player->GetPosition();
-		Vector3 forward = camera->GetForward();
-		Vector3 right = Vector3::cross(Vector3(0.0f, 1.0f, 0.0f), forward);
-		right.normalize();
-
-		Vector3 start = playerPos + forward * 10.0f - right * 6.0f + Vector3(0.0f, 0.3f, 0.0f);
-		Vector3 end = playerPos + forward * 10.0f + right * 6.0f + Vector3(0.0f, 0.3f, 0.0f);
-
-		DistantFigure* figure = Manager::AddGameObject<DistantFigure>();
-		figure->SetPath(start, end, 3.0f); // 5秒の停電の間に、3秒かけてゆっくり横切る
-	}
+	// 人影(DistantFigure)自体はUpdateBlackoutEvent()側で、少し時間を置いて
+	// からカメラの向き基準のルートに出す(kFigureViewDistance等 -- 上の
+	// 名前空間のコメント参照)。
 }
 
 void Horror::UpdateBlackoutEvent()
@@ -286,6 +314,58 @@ void Horror::UpdateBlackoutEvent()
 	// Light.h/cppに新しいフラグを増やさず、ここだけで完結させるため)。
 	Light* light = Manager::GetGameObject<Light>();
 	if (light) light->SetFlashlight(false);
+
+	// STEP-fix(発電機室の停電演出・わかりにくい対策): 真っ暗になった瞬間
+	// ではなくkBlackoutFigureDelay秒待ってから人影を出す(暗さに気づく時間を
+	// 作ってから動かす方が、唐突に出すより気づきやすい)。経路はラウンド4で
+	// カメラが向いている方向基準に変更(上の名前空間のコメント参照)。
+	float elapsed = kBlackoutDuration - m_BlackoutTimer;
+	if (!m_BlackoutFigureSpawned && elapsed >= kBlackoutFigureDelay)
+	{
+		m_BlackoutFigureSpawned = true;
+
+		Camera* camera = Manager::GetGameObject<Camera>();
+		Vector3 roomCenter((kGenRoomMinX + kGenRoomMaxX) * 0.5f, kFigureCrossY, (kGenRoomMinZ + kGenRoomMaxZ) * 0.5f);
+		Vector3 camPos = camera ? camera->GetPosition() : roomCenter;
+		Vector3 forward = camera ? camera->GetForward() : Vector3(0.0f, 0.0f, 1.0f);
+
+		// ピッチ(上下の向き)を無視した水平方向だけの前方ベクトル -- 床と
+		// 同じ高さで左右に横切らせたいので、縦方向の成分は使わない。
+		Vector3 forwardXZ(forward.x, 0.0f, forward.z);
+		float forwardLen = forwardXZ.length();
+		forwardXZ = (forwardLen > 0.0001f) ? (forwardXZ / forwardLen) : Vector3(0.0f, 0.0f, 1.0f);
+
+		// forwardXZを90度回転させただけの左右ベクトル(XZ平面限定)。
+		Vector3 right(-forwardXZ.z, 0.0f, forwardXZ.x);
+
+		Vector3 center = camPos + forwardXZ * kFigureViewDistance;
+		center.x = ClampF(center.x, kGenRoomMinX + kFigureRoomMargin, kGenRoomMaxX - kFigureRoomMargin);
+		center.z = ClampF(center.z, kGenRoomMinZ + kFigureRoomMargin, kGenRoomMaxZ - kFigureRoomMargin);
+
+		Vector3 offset = right * kFigureCrossHalfWidth;
+		Vector3 sideA = center - offset;
+		Vector3 sideB = center + offset;
+		sideA.x = ClampF(sideA.x, kGenRoomMinX, kGenRoomMaxX);
+		sideA.z = ClampF(sideA.z, kGenRoomMinZ, kGenRoomMaxZ);
+		sideB.x = ClampF(sideB.x, kGenRoomMinX, kGenRoomMaxX);
+		sideB.z = ClampF(sideB.z, kGenRoomMinZ, kGenRoomMaxZ);
+		sideA.y = kFigureCrossY;
+		sideB.y = kFigureCrossY;
+
+		bool leftToRight = (rand() % 2) == 0;
+		Vector3 start = leftToRight ? sideA : sideB;
+		Vector3 end = leftToRight ? sideB : sideA;
+
+		DistantFigure* figure = Manager::AddGameObject<DistantFigure>();
+		figure->SetPath(start, end, kBlackoutFigureDuration);
+
+		// STEP-fix(ラウンド4: 怖さ追加): 姿が見えるのと同時に「何かがいる」
+		// 気配の音を鳴らす -- 新規アセットを増やさず、既存のm_DragSE(引きずり
+		// 音)を通常のアンビエントタイマーとは別枠で即時再生する。直後の
+		// 二重再生を防ぐため、通常のタイマーもここでリセットしておく。
+		if (m_DragSE) m_DragSE->Play(false);
+		m_DragTimer = RandomRange(kAmbientMinInterval, kAmbientMaxInterval) * HorrorIntervalScale();
+	}
 
 	m_BlackoutTimer -= 1.0f / 60.0f;
 	if (m_BlackoutTimer <= 0.0f)

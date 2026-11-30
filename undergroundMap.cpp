@@ -17,6 +17,8 @@
 #include "shelfRack.h"
 #include "pumpUnit.h"
 #include "overheadPipe.h"
+#include "player.h"
+#include "gameStats.h" // STEP-Result(リザルト画面仕様書 STEP01): 探索率(簡易近似値)
 
 namespace
 {
@@ -112,6 +114,21 @@ namespace
 		float x = (col - kGridCols / 2.0f + 0.5f) * kGridCell;
 		float z = kGridStartZ + row * kGridCell + kGridCell * 0.5f;
 		return Vector3(x, 0.0f, z);
+	}
+
+	// STEP-Result(リザルト画面仕様書 STEP01): 「探索率」(簡易近似値)用、
+	// GridCellCenter()の逆算。プレイヤーの現在位置から、いまいるセルの
+	// (col,row)を求める(範囲外ならfalseを返す)。
+	bool WorldToGridCell(const Vector3& pos, int& outCol, int& outRow)
+	{
+		int col = (int)floorf(pos.x / kGridCell + kGridCols / 2.0f);
+		int row = (int)floorf((pos.z - kGridStartZ) / kGridCell);
+
+		if (col < 0 || col >= kGridCols || row < 0 || row >= kGridRows) return false;
+
+		outCol = col;
+		outRow = row;
+		return true;
 	}
 
 	// alongX = true for a wall running east-west (its long axis is X, so it
@@ -347,6 +364,14 @@ namespace
 		SpawnGridDebris(3, 8, Vector3(-0.3f, 0.0f, -0.2f), 2.2f, 1.1f);
 		SpawnGridDebris(1, 9, Vector3(0.3f, 0.0f, -0.4f), 0.5f, 1.0f);
 
+		// STEP-fix(地下発電機室拡充・ユーザー追加要望): 「地下の電気室の物が少し少ない」--
+		// 発電機室はこの時点で既に他の部屋より配置物数が多かったが、汚れ(StainDirt/
+		// StainBlood)が一つも無く、一部のセル(col3,row9 / col2,row9)が他より物が少なくて
+		// 手薄に感じられやすかったため、ここに3つ追加する(他のセルと密度を揃える)。
+		SpawnGridShelfRack(3, 9, Vector3(-0.3f, 0.0f, 0.4f), 0.0f); // 工具棚 -- pumpのある対角の空きスペース
+		SpawnGridDirtStain(2, 9, Vector3(0.3f, 0.0f, -0.3f), 0.5f, 1.2f); // 油じみらしき汚れ -- 発電機室に汚れ表現が一つも無かった分
+		SpawnGridDebris(2, 8, Vector3(0.35f, 0.0f, -0.35f), 2.0f, 0.9f); // 発電機の脇に散らばった破片
+
 		// item room / アイテム探索用の小部屋 (rows 11-12, cols 5-7)
 		SpawnGridCrate(6, 11, Vector3(-0.3f, 0.0f, 0.4f), 0.5f);
 		SpawnGridStool(7, 12, Vector3(0.4f, 0.0f, -0.5f), 2.0f);
@@ -481,6 +506,18 @@ void UndergroundMap::Init()
 
 	// STEP02/03(stage2): the corridor + rooms + lights beyond the gap.
 	BuildUndergroundGrid();
+
+	// STEP-Result(リザルト画面仕様書 STEP01): 「探索率」の分母(このマップの
+	// オープンセル総数)を一度だけ報告する。実際に踏んだセル数はUpdate()が
+	// 毎フレームNotifyGridCellVisited()で報告する。
+	{
+		int totalOpenCells = 0;
+		for (int row = 0; row < kGridRows; row++)
+			for (int col = 0; col < kGridCols; col++)
+				if (IsGridOpen(row, col)) totalOpenCells++;
+
+		GameStats::SetExplorationTotalCells(totalOpenCells);
+	}
 }
 
 Vector3 UndergroundMap::GetSpawnPosition()
@@ -488,5 +525,19 @@ Vector3 UndergroundMap::GetSpawnPosition()
 	// just south of the north wall, roughly centered -- "just through the
 	// entrance door, at the top of the stairs" per the spec's section 3.
 	return Vector3(0.0f, 0.0f, -kHalfZ + 1.5f);
+}
+
+void UndergroundMap::Update()
+{
+	// STEP-Result(リザルト画面仕様書 STEP01): 「探索率」(簡易近似値)用、
+	// プレイヤーが今いるセルを毎フレーム報告する(重複はGameStats側で弾く)。
+	Player* player = Manager::GetGameObject<Player>();
+	if (!player) return;
+
+	int col, row;
+	if (WorldToGridCell(player->GetPosition(), col, row) && IsGridOpen(row, col))
+	{
+		GameStats::NotifyGridCellVisited(row * kGridCols + col);
+	}
 }
 

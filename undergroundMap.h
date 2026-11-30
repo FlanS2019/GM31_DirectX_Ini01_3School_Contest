@@ -21,7 +21,7 @@ class UndergroundMap : public GameObject
 public:
 	void Init() override;
 	void Uninit() override {}
-	void Update() override {}
+	void Update() override;
 	void Draw() override {}
 
 	// STEP01(stage2): where Underground::Init() puts the player, both on

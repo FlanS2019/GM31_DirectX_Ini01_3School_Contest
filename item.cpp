@@ -4,6 +4,7 @@
 #include "modelRenderer.h"
 #include "player.h"
 #include "manager.h"
+#include "gameStats.h"
 #include <cstdio>
 
 namespace
@@ -28,6 +29,11 @@ namespace
 
 void Item::Init()
 {
+	// STEP-Result(リザルト画面仕様書 STEP01): 「取得アイテム」の対象総数
+	// 用。Key::Init()のNotifyKeySpawned()と同じ理屈 -- 生成された時点で
+	// 総数に数える(Interact()側は取得できた数)。
+	GameStats::NotifyItemSpawned();
+
 	// Small and off the ground, same reasoning as Key -- doesn't read as
 	// another wall block.
 	m_Scale = { 0.3f, 0.3f, 0.3f };
@@ -88,6 +94,9 @@ void Item::Interact()
 		player->AddKey(m_ItemId);
 		player->PlayPickupSE(); // STEP21: "ものを取る音" -- shared with Key::Update(), see Player.h's m_PickupSE comment
 	}
+
+	// STEP-Result(リザルト画面仕様書 STEP01): 「取得アイテム」カウント。
+	GameStats::NotifyItemCollected();
 
 	m_Collected = true;
 	SetDestroy(true); // picked up -- remove from the world, same as Key's old auto-pickup did

@@ -1,9 +1,12 @@
 #include "main.h"
 #include "failureManager.h"
 #include "manager.h"
-#include "title.h"
+#include "result.h" // STEP-Result(リザルト画面仕様書): 失敗時もタイトル直行ではなくこのリザルト画面を経由する
 #include "hud.h"
 #include "Input.h"
+#include "light.h"
+#include "gameStats.h"
+#include "undergroundMap.h"
 #include <cstring>
 
 namespace
@@ -38,6 +41,17 @@ void FailureManager::TriggerFailure(const char* reason)
 	s_Timer = 0.0f;
 	strncpy_s(s_Reason, reason ? reason : "", _TRUNCATE);
 
+	// STEP-Result(リザルト画面仕様書 STEP01): まだ生きている今のうちに
+	// 最終バッテリー残量と最終地点を記録しておく(どちらもResultのGameObjectが
+	// 全部破棄されてからでは読めない)。UndergroundMapの有無で地上/地下を
+	// 判定する(Horror::m_IsUndergroundはprivateなのでここでは使えない)。
+	Light* light = Manager::GetGameObject<Light>();
+	GameStats::RecordFinalBatteryPercent(light ? light->GetBatteryPercent() : 0.0f);
+
+	bool isUnderground = Manager::GetGameObject<UndergroundMap>() != nullptr;
+	GameStats::SetFinalLocation(isUnderground ? "地下 - 探索中(失敗)" : "廃墟内(失敗)");
+	GameStats::SetOutcomeFailed(true, reason);
+
 	// STEP03: 仕様書6.2 step1 「通常操作を制限する」の一環。
 	// マウス操作(視点回転)を止める。プレイヤー自身の移動停止は
 	// Player::Update()側がFailureManager::IsActive()を見て自分で止まる(player.cpp参照)。
@@ -55,8 +69,12 @@ void FailureManager::Update()
 		s_FadeStarted = true;
 
 		// STEP09～11(地下探索)で ChangeScene<EternalCorridor>() 等、仕様書11章の
-		// 本来の遷移先に差し替え予定。現時点では暫定的にタイトルへ戻す。
-		Manager::ChangeScene<Title>(kFailureFadeSeconds);
+		// 本来の遷移先に差し替え予定。
+		// STEP-Result(リザルト画面仕様書): 以前はタイトルへ直行していたが、
+		// 仕様書の「成功/失敗両方の結果演出」に応じ、失敗時もリザルト画面
+		// (result)を経由するように変更(resultMenu.cppがGameStats::IsOutcomeFailed()
+		// で表示を切り替える)。
+		Manager::ChangeScene<result>(kFailureFadeSeconds);
 	}
 }
 

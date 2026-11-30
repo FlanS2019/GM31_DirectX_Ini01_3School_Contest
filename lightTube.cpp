@@ -37,9 +37,6 @@ void LightTube::Uninit()
 	if (m_PixelShader) { m_PixelShader->Release(); m_PixelShader = nullptr; }
 	if (m_FlickerSE) { SoundManager::Unregister(m_FlickerSE); m_FlickerSE->Uninit(); }
 
-
-	// STEP: 基底クラスのUninit()を呼び、AddComponent()で
-	// 追加したComponent(ModelRenderer/Audio等)の解放漏れを防ぐ。
 	GameObject::Uninit();
 }
 
@@ -60,9 +57,6 @@ void LightTube::Update()
 {
 	GameObject::Update();
 
-	// STEP: FPS無制限設定でUpdate()の呼び出し間隔がブレても点滅速度が
-	// 変わらないよう、1/60固定加算ではなく実測の経過時間を使う
-	// (light.cppと同じ対応 -- SE再生のクールダウンにも同じdtを流用する)。
 	DWORD nowMs = timeGetTime();
 	float dt = (m_FlickerLastMs == 0) ? (1.0f / 60.0f) : (nowMs - m_FlickerLastMs) / 1000.0f;
 	m_FlickerLastMs = nowMs;

@@ -2,6 +2,7 @@
 #include "distantFigure.h"
 #include "renderer.h"
 #include "modelRenderer.h"
+#include <cmath>
 
 void DistantFigure::Init()
 {
@@ -27,6 +28,17 @@ void DistantFigure::Uninit()
 
 void DistantFigure::Update()
 {
+	// STEP-fix(発電機室の停電演出・わかりにくい対策): 停電中は懐中電灯も
+	// 周囲の照明も無いため、この人影自体が見えないまま通り過ぎてしまって
+	// いた。LightTube::Update()と同じRenderer::AddPointLight()で、人影自身に
+	// ほのかな冷たい光を持たせる(周囲を照らすほど強くはしない -- あくまで
+	// 「何かがそこにいる」のが分かる程度のうっすらとした自己発光)。
+	// STEP-fix(ラウンド4: 怖さ追加): 一定の明るさだと単なる照明に見えて
+	// しまうので、sin波2本を重ねて明滅させ「不安定な光」の気配を足す。
+	float flicker = 3.2f + sinf(m_Life * 23.0f) * 1.1f + sinf(m_Life * 7.0f) * 0.5f;
+	if (flicker < 1.0f) flicker = 1.0f;
+	Renderer::AddPointLight(XMFLOAT3(m_Position.x, m_Position.y + 1.0f, m_Position.z), XMFLOAT3(0.55f, 0.65f, 0.75f), flicker);
+
 	m_Life += 1.0f / 60.0f;
 
 	float t = (m_Duration > 0.0f) ? (m_Life / m_Duration) : 1.0f;
