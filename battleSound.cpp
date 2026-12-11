@@ -5,6 +5,7 @@
 #include "manager.h"
 #include "soundManager.h"
 #include "gameSettings.h"
+#include "gameFlow.h"
 
 namespace
 {
@@ -98,7 +99,12 @@ void BattleSound::PlayGlobal(BattleSe se, float pitch, float volume)
 // ---------------------------------------------------------------------------
 void BattleBgm::Init()
 {
-	const char* path = ResolvePath("audio\\BGM\\battle.mp3", "audio\\BGM\\bgm.wav");
+	const char* stagePath = "audio\\BGM\\stage1.mp3";
+	if (GameFlow::GetStage() == GameFlow::Area2) stagePath = "audio\\BGM\\stage2.mp3";
+	else if (GameFlow::GetStage() == GameFlow::Final) stagePath = "audio\\BGM\\final_boss.mp3";
+
+	const char* path = ResolvePath(stagePath, "audio\\BGM\\battle.mp3");
+	if (!path) path = ResolvePath("audio\\BGM\\bgm.wav", nullptr);
 	if (!path) return;
 
 	m_Bgm = AddComponent<Audio>();

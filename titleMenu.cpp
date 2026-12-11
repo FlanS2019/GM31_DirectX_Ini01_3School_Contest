@@ -1,5 +1,5 @@
 // titleMenu.cpp
-// BLOCK BREAKER: タイトルメニュー(仕様書2.1: GAME START / SETTINGS / EXIT)。
+// DREADBLADE: タイトル画面のロゴとメニュー。
 #include "main.h"
 #include "titleMenu.h"
 #include "settingsScreen.h"
@@ -7,82 +7,314 @@
 #include "Input.h"
 #include "hud.h"
 #include "battle.h"
-#include "menuSound.h"
+#include "battleSound.h"
+#include "camera.h"
+#include "light.h"
+#include "opening.h"
+#include "gameFlow.h"
+#include "titleAwaken.h"
+#include "titleLogo.h"
+#include "town.h"
+#include "progress.h"
 #include <cstdio>
+#include <cstring>
 #include <cmath>
+#include <cstdlib>
+
+bool TitleMenu::s_IntroPlayed = false;
 
 namespace
 {
 	const int kRootItemCount = 3;
-	const int kConfirmItemCount = 2; // いいえ / はい(誤操作防止のためデフォルトは「いいえ」側)
+	const int kConfirmItemCount = 2; // いいえ / はい(誤操作防止のためデフォルトは「いいえ」)
 
 	const char* kRootLabels[kRootItemCount] =
 	{
-		"GAME START",
-		"SETTINGS",
-		"EXIT",
+		"はじめる",
+		"設定",
+		"終了",
 	};
 
-	const float kCenterX = SCREEN_WIDTH * 0.5f;
-	const float kRootStartY = SCREEN_HEIGHT * 0.60f;
-	const float kRowH = 72.0f;
-	const float kConfirmGap = kRowH * 1.2f;
-	const float kConfirmRowH = kRowH * 0.75f;
+	// ---- ロゴ(左上) ----
+	const char* kTitle = "DREADBLADE";
+	// ロゴ本体はブロックの立体(titleLogo.cpp)。ここではその下のサブタイトルだけ描く
+	const char* kSubtitle = "OATH OF RUIN";
+	const float kSubX = 116.0f;
+	const float kSubY = 232.0f;
+	const float kSubSize = 26.0f;
+	const float kSubSpacing = 14.0f;   // サブタイトルの字間
 
-	const float kHitHalfWidth = 320.0f;
+	// ---- メニュー(左下) ----
+	const float kMenuX = 150.0f;
+	const float kMenuY = 700.0f;
+	const float kRowH = 66.0f;
+	const float kMenuSize = 38.0f;
+	const float kHitLeft = kMenuX - 50.0f;
+	const float kHitRight = kMenuX + 320.0f;
 
-	// Update()のマウス判定とDraw()の描画位置で同じ値を使う
-	bool HitTestRow(int mx, int my, float rowTopY, float rowH)
+	// ---- 初回の演出タイムライン(秒) ----
+	const float kFadeIn = 0.9f;      // 暗い画面からフェードイン
+	const float kLogoStart = 0.5f;   // ロゴが暗闇から浮かび上がり始める
+	const float kLogoDur = 1.5f;
+	const float kHitTime = 2.0f;     // 金属音とともに光が走る
+	const float kShineDur = 0.8f;
+	const float kAttractIdle = 20.0f; // 操作なしでこの秒数たつとオープニングを流す
+	const float kSubStart = 2.3f;    // サブタイトル
+	const float kSubDur = 0.7f;
+	const float kMenuStart = 3.1f;   // メニューを順番にフェードイン
+	const float kMenuStagger = 0.14f;
+	const float kMenuFade = 0.35f;
+	const float kInputReady = kMenuStart + 0.2f;
+	const float kIntroEnd = kMenuStart + 0.6f;
+	const float kIdleShineInterval = 14.0f; // 控えめに(光らせすぎない)
+
+	// ---- GAME START の決定演出 ----
+	const float kStartDelay = 0.6f;
+
+	float Sat(float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); }
+	float Smooth(float t) { t = Sat(t); return t * t * (3.0f - 2.0f * t); }
+
+	float RowY(int row) { return kMenuY + kRowH * (float)row; }
+
+	bool HitRow(int mx, int my, int row)
 	{
-		float top = rowTopY - 6.0f;
-		float bottom = top + rowH;
-		return mx >= (kCenterX - kHitHalfWidth) && mx <= (kCenterX + kHitHalfWidth) && my >= top && my <= bottom;
+		float top = RowY(row) - 4.0f;
+		return mx >= kHitLeft && mx <= kHitRight && my >= top && my <= top + kRowH - 6.0f;
 	}
+
+	// 字間を空けて1文字ずつ描く。戻り値は全体の幅
+	float SpacedWidth(const char* text, float size, float spacing)
+	{
+		float w = 0.0f;
+		int n = (int)strlen(text);
+		for (int i = 0; i < n; i++)
+		{
+			char ch[2] = { text[i], 0 };
+			w += (text[i] == ' ') ? size * 0.35f : Hud::MeasureText(ch, size, 1);
+			if (i < n - 1) w += spacing;
+		}
+		return w;
+	}
+
+	void DrawSpaced(const char* text, float x, float y, float size, float spacing, float r, float g, float b, float a)
+	{
+		int n = (int)strlen(text);
+		for (int i = 0; i < n; i++)
+		{
+			char ch[2] = { text[i], 0 };
+			float w = (text[i] == ' ') ? size * 0.35f : Hud::MeasureText(ch, size, 1);
+			if (text[i] != ' ') Hud::DrawTextColor(ch, x, y, size, 0, r, g, b, a, 1);
+			x += w + spacing;
+		}
+	}
+}
+
+void TitleMenu::Init()
+{
+	m_Layer = 10;
+	m_State = State::Root;
+	m_Selected = 0;
+	m_Starting = false;
+	m_StartTimer = 0.0f;
+	m_SceneRequested = false;
+	m_FlashTimer = 0.0f;
+	m_IdleTimer = 0.0f;
+	m_LastMouseX = -1;
+	m_LastMouseY = -1;
+	m_AttractRequested = false;
+
+	if (s_IntroPlayed)
+	{
+		// タイトルへ戻ってきた時は待たせない(即時表示)
+		m_Time = kIntroEnd;
+		m_HitDone = true;
+		m_ScrapeDone = true;
+		m_NextShine = m_Time + 2.0f;
+	}
+	else
+	{
+		m_Time = 0.0f;
+		m_HitDone = false;
+		m_ScrapeDone = false;
+		m_NextShine = kHitTime + kIdleShineInterval;
+	}
+	m_ShineStart = -100.0f;
+}
+
+void TitleMenu::PlayMoveSound()
+{
+	// 短い金属のクリック(連続で動かしても耳障りにならない小ささ)
+	BattleSound::PlayGlobal(BattleSe::Guard, 2.6f, 0.22f);
+}
+
+void TitleMenu::PlayConfirmSound()
+{
+	BattleSound::PlayGlobal(BattleSe::Guard, 1.6f, 0.45f);
+}
+
+void TitleMenu::SkipIntro()
+{
+	m_Time = kIntroEnd;
+	m_ScrapeDone = true;
+	if (!m_HitDone)
+	{
+		m_HitDone = true;
+		m_ShineStart = m_Time;
+	}
+	m_NextShine = m_Time + kIdleShineInterval;
+	s_IntroPlayed = true;
+}
+
+void TitleMenu::StartGame()
+{
+	// 仕様書8章: メニューを消し、短い決定演出と暗転を挟んでゲーム本編へ
+	m_Starting = true;
+	m_StartTimer = 0.0f;
+	GameFlow::StartNewGame(); // STAGE1から
+	Progress::NewGame();      // 持ち物・物語も最初から(町のプロローグへ)
+	BattleSound::PlayGlobal(BattleSe::Impact, 0.62f, 1.0f);
+	BattleSound::PlayGlobal(BattleSe::HitHeavy, 0.75f, 0.7f);
+	Camera* camera = Manager::GetGameObject<Camera>();
+	if (camera) camera->AddShake(0.06f, 0.25f); // 決定時だけ、ごく小さく揺らす
+	Light* light = Manager::GetGameObject<Light>();
+	if (light) light->Flash(0.5f, 0.5f, XMFLOAT3(1.0f, 0.55f, 0.30f));
+	m_FlashTimer = 0.25f;
+	m_ShineStart = m_Time;
+}
+
+bool TitleMenu::AnyInput()
+{
+	bool any = Input::GetMouseLeftPress() || Input::GetMouseRightPress();
+	for (int k = 1; k < 256 && !any; k++)
+	{
+		if (k == VK_LBUTTON || k == VK_RBUTTON || k == VK_MBUTTON) continue;
+		if (Input::GetKeyPress((BYTE)k)) any = true;
+	}
+	int mx = Input::GetMouseX();
+	int my = Input::GetMouseY();
+	if (m_LastMouseX >= 0 && (abs(mx - m_LastMouseX) > 2 || abs(my - m_LastMouseY) > 2)) any = true;
+	m_LastMouseX = mx;
+	m_LastMouseY = my;
+	return any;
 }
 
 void TitleMenu::Update()
 {
-	m_Time += 1.0f / 60.0f;
+	const float dt = 1.0f / 60.0f;
+	m_Time += dt;
+	if (m_FlashTimer > 0.0f) m_FlashTimer -= dt;
+
+	// ---- ロゴ演出の効果音・光 ----
+	if (!m_ScrapeDone && m_Time >= kLogoStart)
+	{
+		m_ScrapeDone = true;
+		BattleSound::PlayGlobal(BattleSe::SwingHeavy, 0.55f, 0.35f); // 金属を擦るような低い音
+	}
+	if (!m_HitDone && m_Time >= kHitTime)
+	{
+		m_HitDone = true;
+		m_ShineStart = m_Time;
+		m_FlashTimer = 0.2f;
+		BattleSound::PlayGlobal(BattleSe::Guard, 0.62f, 0.9f);
+		BattleSound::PlayGlobal(BattleSe::Impact, 0.55f, 0.7f);
+		Light* light = Manager::GetGameObject<Light>();
+		if (light) light->Flash(0.35f, 0.5f, XMFLOAT3(1.0f, 0.75f, 0.55f));
+	}
+	if (m_Time >= kIntroEnd) s_IntroPlayed = true;
+
+	// 待機中もときどきロゴに光が走る(音なし)
+	if (m_HitDone && m_Time >= m_NextShine)
+	{
+		m_ShineStart = m_Time;
+		m_NextShine = m_Time + kIdleShineInterval;
+	}
+
+	// ---- GAME START の決定演出 ----
+	if (m_Starting)
+	{
+		m_StartTimer += dt;
+		if (!m_SceneRequested && m_StartTimer >= kStartDelay)
+		{
+			m_SceneRequested = true;
+			Manager::ChangeScene<Town>(0.8f);
+		}
+		return;
+	}
 
 	SettingsScreen* settings = Manager::GetGameObject<SettingsScreen>();
-	MenuSound* menuSound = Manager::GetGameObject<MenuSound>();
+	TitleAwaken* awaken = Manager::GetGameObject<TitleAwaken>();
+	TitleLogo* logo = Manager::GetGameObject<TitleLogo>();
+	bool awakening = (awaken && awaken->IsActive()) || (logo && logo->IsGagActive());
+
+	// ---- 放置でオープニングへ(タイトル → OP → タイトルの最初、をくり返す) ----
+	if (AnyInput() || awakening || (settings && settings->IsOpen()) || m_State != State::Root || m_Time < kIntroEnd)
+	{
+		m_IdleTimer = 0.0f;
+	}
+	else
+	{
+		m_IdleTimer += dt;
+		if (!m_AttractRequested && m_IdleTimer >= kAttractIdle && !Manager::IsChangingScene())
+		{
+			m_AttractRequested = true;
+			Manager::ChangeScene<Opening>(1.2f);
+			return;
+		}
+	}
+	if (m_AttractRequested) return;
 
 	if (settings && settings->IsOpen()) return;
 	if (Manager::IsChangingScene()) return;
 
+	// 演出中はEnter・Space・クリックで飛ばせる
+	if (m_Time < kInputReady)
+	{
+		if (Input::GetKeyTrigger(VK_RETURN) || Input::GetKeyTrigger(VK_SPACE) || Input::GetMouseLeftTrigger())
+		{
+			SkipIntro();
+		}
+		return;
+	}
+
+	// ---- 覚醒の一閃: メニュー以外の場所をクリック ----
+	if (awakening) return;
+	if (m_State == State::Root && Input::GetMouseLeftTrigger()
+		&& !HitAnyRow(Input::GetMouseX(), Input::GetMouseY()))
+	{
+		// ロゴの上をクリック: ネタ演出(主人公がロゴを斬る)。それ以外: 覚醒の一閃
+		if (logo && logo->HitTest(Input::GetMouseX(), Input::GetMouseY())) logo->StartGag();
+		else if (awaken) awaken->Trigger();
+		return;
+	}
+
 	int itemCount = (m_State == State::Root) ? kRootItemCount : kConfirmItemCount;
+	int rowOffset = (m_State == State::Root) ? 0 : 1;
 
 	bool mouseConfirm = false;
 	{
 		int mx = Input::GetMouseX();
 		int my = Input::GetMouseY();
-		float rowY = (m_State == State::Root) ? kRootStartY : (kRootStartY + kConfirmGap);
-		float rowH = (m_State == State::Root) ? kRowH : kConfirmRowH;
-
 		for (int i = 0; i < itemCount; i++)
 		{
-			if (HitTestRow(mx, my, rowY, rowH))
+			if (!HitRow(mx, my, i + rowOffset)) continue;
+			if (m_Selected != i)
 			{
-				if (m_Selected != i)
-				{
-					m_Selected = i;
-					if (menuSound) menuSound->PlayMove();
-				}
-				if (Input::GetMouseLeftTrigger()) mouseConfirm = true;
+				m_Selected = i;
+				PlayMoveSound();
 			}
-			rowY += rowH;
+			if (Input::GetMouseLeftTrigger()) mouseConfirm = true;
 		}
 	}
 
 	if (Input::GetKeyTrigger('W') || Input::GetKeyTrigger(VK_UP))
 	{
 		m_Selected = (m_Selected + itemCount - 1) % itemCount;
-		if (menuSound) menuSound->PlayMove();
+		PlayMoveSound();
 	}
 	else if (Input::GetKeyTrigger('S') || Input::GetKeyTrigger(VK_DOWN))
 	{
 		m_Selected = (m_Selected + 1) % itemCount;
-		if (menuSound) menuSound->PlayMove();
+		PlayMoveSound();
 	}
 
 	if (m_State == State::ConfirmQuit && Input::GetKeyTrigger(VK_ESCAPE))
@@ -94,19 +326,19 @@ void TitleMenu::Update()
 
 	if (Input::GetKeyTrigger(VK_RETURN) || Input::GetKeyTrigger(VK_SPACE) || mouseConfirm)
 	{
-		if (menuSound) menuSound->PlayConfirm();
-
 		if (m_State == State::Root)
 		{
 			switch (m_Selected)
 			{
 			case 0: // GAME START
-				Manager::ChangeScene<Battle>(0.8f);
+				StartGame();
 				break;
 			case 1: // SETTINGS
+				PlayConfirmSound();
 				if (settings) settings->Open();
 				break;
 			case 2: // EXIT
+				PlayConfirmSound();
 				m_State = State::ConfirmQuit;
 				m_Selected = 0;
 				break;
@@ -114,6 +346,7 @@ void TitleMenu::Update()
 		}
 		else if (m_State == State::ConfirmQuit)
 		{
+			PlayConfirmSound();
 			if (m_Selected == 1)
 			{
 				PostQuitMessage(0);
@@ -127,55 +360,164 @@ void TitleMenu::Update()
 	}
 }
 
+// ---------------------------------------------------------------------------
+// 描画
+// ---------------------------------------------------------------------------
+void TitleMenu::DrawBackdrop(float alpha)
+{
+	// ロゴとメニューの後ろだけを左から右へ薄く暗くして、文字を読みやすくする(背景は隠さない)
+	const int strips = 26;
+	for (int i = 0; i < strips; i++)
+	{
+		float u = (float)i / (float)strips;
+		float k = powf(1.0f - u, 1.4f);
+		float x = u * 1300.0f;
+		float w = 1300.0f / (float)strips + 1.0f;
+		Hud::DrawFilledRect(x, 0.0f, w, 300.0f, 0.0f, 0.0f, 0.0f, 0.36f * k * alpha);
+		Hud::DrawFilledRect(x, 300.0f, w, 50.0f, 0.0f, 0.0f, 0.0f, 0.16f * k * alpha);
+		if (x < 760.0f)
+		{
+			float km = powf(1.0f - x / 760.0f, 1.2f);
+			Hud::DrawFilledRect(x, 640.0f, w, 300.0f, 0.0f, 0.0f, 0.0f, 0.42f * km * alpha);
+		}
+	}
+}
+
+bool TitleMenu::HitAnyRow(int mx, int my) const
+{
+	int itemCount = (m_State == State::Root) ? kRootItemCount : kConfirmItemCount;
+	int rowOffset = (m_State == State::Root) ? 0 : 1;
+	for (int i = 0; i < itemCount; i++) if (HitRow(mx, my, i + rowOffset)) return true;
+	return false;
+}
+
+void TitleMenu::DrawLogo(float uiAlpha)
+{
+	// ロゴ本体は titleLogo.cpp(ブロックの立体)。その下にサブタイトルを字間を空けて小さく置くだけ
+	float subA = Smooth((m_Time - kSubStart) / kSubDur) * uiAlpha;
+	if (subA <= 0.0f) return;
+	float sy = kSubY + (1.0f - subA) * 6.0f;
+	DrawSpaced(kSubtitle, kSubX + 2.0f, sy + 2.0f, kSubSize, kSubSpacing, 0.0f, 0.0f, 0.0f, 0.7f * subA);
+	DrawSpaced(kSubtitle, kSubX, sy, kSubSize, kSubSpacing, 0.72f, 0.67f, 0.62f, subA);
+}
+
+void TitleMenu::DrawMenu(float uiAlpha)
+{
+	float menuFade = uiAlpha;
+	if (m_Starting) menuFade *= 1.0f - Sat(m_StartTimer / 0.3f); // 決定したらメニューを消す
+	if (menuFade <= 0.0f) return;
+
+	// 飾りは足さない: 選んでいる項目だけ明るくし、左に赤い細い線を引く
+	auto drawItem = [&](const char* label, float x, float y, bool selected, float a)
+	{
+		Hud::DrawTextColor(label, x + 2.0f, y + 2.0f, kMenuSize, 0, 0.0f, 0.0f, 0.0f, 0.75f * a, 2);
+		if (selected)
+		{
+			Hud::DrawFilledRect(x - 24.0f, y + kMenuSize * 0.22f, 3.0f, kMenuSize * 0.95f, 0.80f, 0.16f, 0.08f, a);
+			Hud::DrawTextColor(label, x, y, kMenuSize, 0, 0.96f, 0.92f, 0.86f, a, 2);
+		}
+		else
+		{
+			Hud::DrawTextColor(label, x, y, kMenuSize, 0, 0.62f, 0.60f, 0.58f, 0.72f * a, 2);
+		}
+	};
+
+	if (m_State == State::Root)
+	{
+		for (int i = 0; i < kRootItemCount; i++)
+		{
+			float a = Smooth((m_Time - (kMenuStart + i * kMenuStagger)) / kMenuFade) * menuFade;
+			if (a <= 0.0f) continue;
+			bool selected = (i == m_Selected) && m_Time >= kInputReady;
+			float x = kMenuX - (1.0f - a) * 16.0f + (selected ? 6.0f : 0.0f);
+			drawItem(kRootLabels[i], x, RowY(i), selected, a);
+		}
+	}
+	else
+	{
+		Hud::DrawTextColor("ゲームを終了しますか", kMenuX, RowY(0) + 4.0f, 32.0f, 0, 0.90f, 0.86f, 0.80f, menuFade, 2);
+		const char* labels[kConfirmItemCount] = { "いいえ", "はい" };
+		for (int i = 0; i < kConfirmItemCount; i++)
+		{
+			bool selected = (i == m_Selected);
+			drawItem(labels[i], kMenuX + (selected ? 6.0f : 0.0f), RowY(i + 1), selected, menuFade);
+		}
+	}
+
+	// 操作ガイド(画面下端・小さく控えめに)
+	float guideA = Smooth((m_Time - (kMenuStart + 0.5f)) / 0.5f) * menuFade;
+	if (guideA > 0.0f)
+	{
+		Hud::DrawTextColor("W/S・マウス 選択　　Enter・クリック 決定　　画面をクリック 覚醒　　ロゴをクリック ？", SCREEN_WIDTH * 0.5f, SCREEN_HEIGHT - 52.0f, 20.0f, 1,
+			0.72f, 0.69f, 0.66f, 0.45f * guideA, 0);
+	}
+}
+
+void TitleMenu::DrawCinematic()
+{
+	// ロゴ斬りの一言(ロゴがあった場所に小さく)
+	TitleLogo* logo = Manager::GetGameObject<TitleLogo>();
+	if (logo && logo->IsGagActive())
+	{
+		float g = logo->GetGagTime();
+		const char* line = nullptr;
+		float a = 0.0f;
+		if (g > 0.9f && g < 2.8f) { line = "……斬れた。"; a = Smooth((g - 0.9f) / 0.3f) * (1.0f - Smooth((g - 2.5f) / 0.3f)); }
+		else if (g > 3.0f && g < 4.7f) { line = "（ロゴを修復しています）"; a = Smooth((g - 3.0f) / 0.3f) * (1.0f - Smooth((g - 4.4f) / 0.3f)); }
+		if (line && a > 0.0f)
+		{
+			Hud::DrawTextColor(line, 118.0f, 122.0f, 32.0f, 0, 0.0f, 0.0f, 0.0f, 0.7f * a, 2);
+			Hud::DrawTextColor(line, 116.0f, 120.0f, 32.0f, 0, 0.88f, 0.84f, 0.78f, a, 2);
+		}
+	}
+
+	TitleAwaken* awaken = Manager::GetGameObject<TitleAwaken>();
+	if (!awaken) return;
+
+	// 覚醒の一閃: 上下の黒帯・周辺の暗がり・命中の閃光
+	float box = awaken->GetLetterbox();
+	if (box > 0.0f)
+	{
+		float h = 96.0f * box;
+		Hud::DrawFilledRect(0.0f, 0.0f, (float)SCREEN_WIDTH, h, 0.0f, 0.0f, 0.0f, 1.0f);
+		Hud::DrawFilledRect(0.0f, (float)SCREEN_HEIGHT - h, (float)SCREEN_WIDTH, h, 0.0f, 0.0f, 0.0f, 1.0f);
+		Hud::DrawVignette(0.6f * box);
+	}
+	float red = awaken->GetFlashRed();
+	if (red > 0.0f) Hud::DrawFullScreenTint(0.85f, 0.12f, 0.04f, 0.35f * red);
+	float white = awaken->GetFlashWhite();
+	if (white > 0.0f) Hud::DrawFullScreenTint(1.0f, 0.93f, 0.86f, white * white);
+}
+
 void TitleMenu::Draw()
 {
 	SettingsScreen* settings = Manager::GetGameObject<SettingsScreen>();
 
 	Hud::Begin();
 
-	// 画面の上下を少し暗くして文字を読みやすく
-	Hud::DrawFilledRect(0.0f, 0.0f, (float)SCREEN_WIDTH, 330.0f, 0.0f, 0.0f, 0.0f, 0.35f);
-	Hud::DrawFilledRect(0.0f, SCREEN_HEIGHT * 0.56f, (float)SCREEN_WIDTH, SCREEN_HEIGHT * 0.44f, 0.0f, 0.0f, 0.0f, 0.30f);
+	TitleAwaken* awaken = Manager::GetGameObject<TitleAwaken>();
+	float uiAlpha = 1.0f - (awaken ? awaken->GetUiHide() : 0.0f);
 
-	// ロゴ(フェードイン)
-	float logoAlpha = m_Time / 1.2f;
-	if (logoAlpha > 1.0f) logoAlpha = 1.0f;
-	Hud::DrawTextAlpha("BLOCK BREAKER", kCenterX, 110.0f, 124.0f, true, logoAlpha);
-	Hud::DrawTextAlpha("3D BATTLE ACTION  -  COMBAT SHOWCASE", kCenterX, 268.0f, 28.0f, true, logoAlpha * 0.8f);
+	float backdropA = Smooth((m_Time - 0.3f) / 1.2f) * uiAlpha;
+	DrawBackdrop(backdropA);
 
-	float y = kRootStartY;
-	if (m_State == State::Root)
+	DrawLogo(uiAlpha);
+	DrawMenu(uiAlpha);
+	DrawCinematic();
+
+	// 金属音と同時の閃光 / 決定時の閃光(どちらも弱め)
+	if (m_FlashTimer > 0.0f)
 	{
-		for (int i = 0; i < kRootItemCount; i++)
-		{
-			bool selected = (i == m_Selected);
-			char buf[32];
-			sprintf_s(buf, "%s%s%s", selected ? "> " : "  ", kRootLabels[i], selected ? " <" : "  ");
-			if (selected)
-			{
-				float pulse = 0.75f + 0.25f * sinf(m_Time * 5.0f);
-				Hud::DrawFilledRect(kCenterX - 260.0f, y - 4.0f, 520.0f, kRowH - 12.0f, 0.75f, 0.15f, 0.12f, 0.45f * pulse);
-			}
-			Hud::DrawTextAlpha(buf, kCenterX, y, 40.0f, true, selected ? 1.0f : 0.7f);
-			y += kRowH;
-		}
-	}
-	else
-	{
-		Hud::DrawText("ゲームを終了しますか?", kCenterX, y, 36.0f, true);
-		y += kConfirmGap;
-
-		const char* confirmLabels[kConfirmItemCount] = { "いいえ", "はい" };
-		for (int i = 0; i < kConfirmItemCount; i++)
-		{
-			char buf[32];
-			sprintf_s(buf, "%s%s", (i == m_Selected) ? "> " : "  ", confirmLabels[i]);
-			Hud::DrawText(buf, kCenterX, y, 33.0f, true);
-			y += kConfirmRowH;
-		}
+		float k = m_FlashTimer / 0.4f;
+		if (m_Starting) Hud::DrawFullScreenTint(1.0f, 0.55f, 0.30f, 0.14f * k);
+		else Hud::DrawFullScreenTint(1.0f, 0.95f, 0.88f, 0.08f * k * k);
 	}
 
-	Hud::DrawTextAlpha("W/S・マウスで選択  Enter・クリックで決定", kCenterX, SCREEN_HEIGHT - 60.0f, 22.0f, true, 0.55f);
+	// 起動時: 暗い画面からフェードイン
+	if (m_Time < kFadeIn)
+	{
+		Hud::DrawFullScreenTint(0.0f, 0.0f, 0.0f, 1.0f - Smooth(m_Time / kFadeIn));
+	}
 
 	if (settings) settings->DrawUI();
 

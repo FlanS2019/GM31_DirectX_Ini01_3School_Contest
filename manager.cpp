@@ -8,29 +8,19 @@
 #include "gameObject.h"
 #include "gameSettings.h"
 #include "splash.h" // STEP40
+#include "title.h"  // DREADBLADE: 起動直後はタイトル画面
+#include "propModel.h"
+#include "fireFx.h"
 #include <cmath> // STEP51: tanf/atanf for the culling cone
 
 namespace
 {
-	// STEP51 (culling): see the big comment in this step's notes -- in short,
-	// this approximates the camera's rectangular frustum with a circular
-	// cone (sized from the WIDER horizontal half-FOV, plus a safety margin,
-	// so the cone always contains the real frustum -- this can only skip
-	// objects that truly can't be visible, never one that actually is).
-	//
-	// Cullable objects are treated as a fixed-radius sphere; kCullRadius is
-	// one map cell's worth of world units (Map.cpp's CELL_SIZE), generous
-	// enough for essentially every prop/decoration in this game. Objects too
-	// big for that (walls, the floor) opt out via GameObject::IsCullable().
 	const float kCullRadius = 4.0f;
 	const float kCullBehindMargin = 4.0f; // extra world units behind the camera plane still treated as "in view"
 	const float kCullHalfFovMargin = 0.35f; // radians (~20 degrees) of slack added on top of the real half-FOV
 
 	float CullHalfFovTan()
 	{
-		// same derivation Camera::Draw() feeds XMMatrixPerspectiveFovLH: the
-		// projection's vertical half-FOV, widened to horizontal by the aspect
-		// ratio (screen is wider than tall, so horizontal is the bigger one).
 		float halfFovY = Camera::kFovY * 0.5f;
 		float halfFovXReal = atanf(tanf(halfFovY) * ((float)SCREEN_WIDTH / (float)SCREEN_HEIGHT));
 		return tanf(halfFovXReal + kCullHalfFovMargin);
@@ -96,7 +86,9 @@ void Manager::Init()
 	Input::Init();
 	// STEP40: 起動直後はいきなりTitleではなく、制作者ロゴスプラッシュ(Splash)を持つ。
 	// SplashはSplashLogo::Update()内で自分でChangeScene<Title>()を呼ぶ(splashLogo.cpp参照)。
-	ChangeScene<Splash>();
+	// DREADBLADE(学内コンテスト): 起動して最初のシーンがタイトル画面になるように、起動ロゴは使わない。
+	// オープニングはタイトル画面のループの中で流す(titleMenu.cpp)。
+	ChangeScene<Title>();
 }
 
 void Manager::Uninit()
@@ -116,6 +108,8 @@ void Manager::Uninit()
 		delete gameObject;
 	}
 	g_GameObject.clear();
+	PropModel::ReleaseAll(); // DREADBLADE: 置物の3Dモデル
+	FireFx::Release();       // DREADBLADE: 炎・光の粒
 	Renderer::Uninit();
 	Input::Uninit();
 }
@@ -295,13 +289,14 @@ void Manager::Draw()
 	}
 
 	// STEP07(仕様書7): 設定の「FPS表示」がONのときのみ画面左上にFPSを表示する。
-	// デバッグビルドではこれまでと同じく設定に関わらず常に表示する(従来の挙動を維持)。
+	// DREADBLADE(タイトル画面仕様書9章): FPS表示はデバッグビルドだけ(設定でON/OFF)。
+	// 通常プレイ版(Release)では設定に関わらず表示しない。
 	// 他のHud/メニュー描画がすべて終わった後、Renderer::End()の直前に描くことで
 	// 常に最前面に乗る。
 #if _DEBUG
-	bool showFps = true;
-#else
 	bool showFps = GameSettings::GetShowFps();
+#else
+	bool showFps = false;
 #endif
 	if (showFps)
 	{

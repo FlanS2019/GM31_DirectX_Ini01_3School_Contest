@@ -1,0 +1,108 @@
+// townUI.h
+// DREADBLADE: 町の操作と画面表示(ストーリー・町・装備成長システム仕様書 4章・7章・11章)。
+//   - 自由行動: 近くの人に「E 話す」。建物の名前を頭上に表示。左上に目的、右上にルーン・持ち物・装備
+//   - 会話: 下の窓に名前と台詞(1文字ずつ表示)。E・Enter・クリックで次へ
+//   - 店: 左に商品一覧、右に説明・性能・価格。ルーンが足りない品は暗く表示。購入の確認 → 装備するか選ぶ
+//   - 門番: 出発の確認(はい/いいえ) → 戦闘シーンへ
+// 町長の話や店の品ぞろえは、物語の段階(Progress::GetStory())で変わる。
+#pragma once
+
+#include "gameObject.h"
+#include "townMap.h"
+#include <vector>
+
+class TownUI : public GameObject
+{
+public:
+	enum class Mode
+	{
+		Free,     // 歩き回れる
+		Talk,     // 会話中
+		Shop,     // 店
+		Depart,   // 出発の確認
+	};
+
+	// 会話が終わった後にすること
+	enum class After
+	{
+		None,
+		MayorPrologue,   // 支度金を受け取り、出発できるようになる
+		MayorReport,     // その段階の報告を聞いた
+		OpenWeaponShop,
+		OpenItemShop,
+		DepartConfirm,
+	};
+
+	struct Line
+	{
+		const char* speaker;
+		const char* text;
+	};
+
+private:
+	Mode m_Mode = Mode::Free;
+	float m_Time = 0.0f;
+	float m_ModeTime = 0.0f;
+	float m_EscCooldown = 0.0f;   // 店を閉じた直後にポーズが開かないように
+
+	// 近くで話しかけられる人(-1 = いない)
+	int m_Focus = -1;
+
+	// 会話
+	std::vector<Line> m_Lines;
+	int m_LineIndex = 0;
+	float m_TypeTime = 0.0f;
+	After m_After = After::None;
+
+	// 店
+	int m_ShopType = 0;          // 0=武器屋 / 1=道具屋
+	int m_ShopSel = 0;
+	int m_Confirm = 0;           // 0=なし / 1=買う? / 2=装備する? / 3=買った後に装備する?
+	int m_ConfirmSel = 0;
+	const char* m_ShopMessage = nullptr;
+	int m_LastMouseX = -1;
+	int m_LastMouseY = -1;
+
+	// 出発の確認
+	int m_DepartSel = 1;
+
+	// 画面中央の通知
+	char m_Notice[96] = {};
+	float m_NoticeTimer = 0.0f;
+
+	static char s_Arrival[96];   // 町に戻った時に出す一言(戦闘シーンから設定する)
+
+	TownMap* Map() const;
+	void SetMode(Mode mode);
+	void UpdateFree();
+	void UpdateTalk();
+	void UpdateShop();
+	void UpdateDepart();
+	void StartTalk(const TownMap::Npc& npc);
+	void BeginLines(const Line* lines, int count, After after);
+	void FinishTalk();
+	void OpenShop(int type);
+	int ShopRowCount() const;
+	bool ShopRowLocked(int row) const;
+	void ShopSelect();
+	void ShowNotice(const char* text, float duration);
+	bool ConfirmPressed() const;
+
+	void DrawHud();
+	void DrawLabels();
+	void DrawPrompt();
+	void DrawTalk();
+	void DrawShop();
+	void DrawDepart();
+
+public:
+	void Init() override;
+	void Uninit() override {}
+	void Update() override;
+	void Draw() override;
+
+	bool IsCullable() const override { return false; }
+
+	Mode GetMode() const { return m_Mode; }
+	static void SetArrivalMessage(const char* text);
+};

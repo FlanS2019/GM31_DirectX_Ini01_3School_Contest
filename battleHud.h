@@ -7,6 +7,7 @@
 //  - ダメージ数値(EffectManagerが位置を管理、ここで画面に投影して描く)
 //  - 「BATTLE START」「VICTORY」「DEFEAT」の表示、ポーズメニュー/設定画面、フェード
 // 本格的なUI(スキルゲージ・必殺技表示など)は STEP10 で作り込む。
+// 追加: 雑魚敵の頭上HPバー、フェーズ2のボス再生表示(「再生中 +N/秒」・緑の「+N」)
 #pragma once
 
 #include "gameObject.h"
@@ -34,6 +35,10 @@ private:
 	void DrawPlayerGauge();
 	void DrawCombo();
 	void DrawDamageNumbers();
+	void DrawMinionBars();
+	void DrawWaveInfo();
+	void DrawEndMenu(float alpha);
+	bool IsEventView() const;   // 演出中(上下の黒帯を出す)か
 	void DrawNotice();
 	void DrawPhaseText();
 

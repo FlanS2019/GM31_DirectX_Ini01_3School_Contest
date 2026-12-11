@@ -1,0 +1,98 @@
+# DREADBLADE: shared materials for model\props
+newmtl default
+Kd 0.8 0.8 0.8
+newmtl env_dirt
+Kd 1.000 1.000 1.000
+map_Kd env_dirt.png
+newmtl env_grass
+Kd 1.000 1.000 1.000
+map_Kd env_grass.png
+newmtl env_sky_dusk
+Kd 1.000 1.000 1.000
+map_Kd env_sky_dusk.png
+newmtl env_water
+Kd 1.000 1.000 1.000
+map_Kd env_water.png
+newmtl fp_mi_banner
+Kd 0.800 0.800 0.800
+map_Kd fp_t_trim_cloth_basecolor.png
+newmtl fp_mi_trim_cloth
+Kd 0.800 0.800 0.800
+map_Kd fp_t_trim_cloth_basecolor.png
+newmtl fp_mi_trim_furniture
+Kd 0.800 0.800 0.800
+map_Kd fp_t_trim_furniture_basecolor.png
+newmtl fp_mi_trim_metal
+Kd 0.800 0.800 0.800
+map_Kd fp_t_trim_metal_basecolor.png
+newmtl fp_mi_trim_metal_vertex
+Kd 0.800 0.800 0.800
+map_Kd fp_t_trim_metal_basecolor.png
+newmtl fp_mi_trim_props
+Kd 0.800 0.800 0.800
+map_Kd fp_t_trim_props_basecolor.png
+newmtl fp_mi_trim_props_vertex
+Kd 0.800 0.800 0.800
+map_Kd fp_t_trim_props_basecolor.png
+newmtl kk_texture
+Kd 1.000 1.000 1.000
+map_Kd kk_dungeon_texture.png
+newmtl mv_mi_brick
+Kd 1.000 1.000 1.000
+map_Kd mv_t_brick_basecolor.png
+newmtl mv_mi_metalornaments
+Kd 1.000 1.000 1.000
+newmtl mv_mi_plaster
+Kd 1.000 1.000 1.000
+map_Kd mv_t_plaster_basecolor.png
+newmtl mv_mi_rocktrim
+Kd 1.000 1.000 1.000
+map_Kd mv_t_rocktrim_basecolor.png
+newmtl mv_mi_roundtiles
+Kd 1.000 1.000 1.000
+map_Kd mv_t_roundtiles_basecolor.png
+newmtl mv_mi_unevenbrick
+Kd 1.000 1.000 1.000
+map_Kd mv_t_unevenbrick_basecolor.png
+newmtl mv_mi_vine
+Kd 0.102 0.349 0.000
+newmtl mv_mi_windowglass
+Kd 0.800 0.800 0.800
+newmtl mv_mi_woodtrim
+Kd 1.000 1.000 1.000
+map_Kd mv_t_woodtrim_basecolor.png
+newmtl mv_mi_woodtrim_wear
+Kd 1.000 1.000 1.000
+map_Kd mv_t_woodtrim_basecolor.png
+newmtl nt_bark_normaltree
+Kd 1.000 1.000 1.000
+map_Kd nt_bark_normaltree.png
+newmtl nt_flowers
+Kd 1.000 1.000 1.000
+map_Kd nt_flowers.png
+map_d nt_flowers.png
+newmtl nt_grass
+Kd 1.000 1.000 1.000
+map_Kd nt_grass.png
+newmtl nt_leaves
+Kd 1.000 1.000 1.000
+map_Kd nt_leaves.png
+map_d nt_leaves.png
+newmtl nt_leaves_normaltree
+Kd 1.000 1.000 1.000
+map_Kd nt_leaves_normaltree_c.png
+map_d nt_leaves_normaltree_c.png
+newmtl nt_leaves_pine
+Kd 1.000 1.000 1.000
+map_Kd nt_leaf_pine_c.png
+map_d nt_leaf_pine_c.png
+newmtl nt_leaves_twistedtree
+Kd 1.000 1.000 1.000
+map_Kd nt_leaves_twistedtree_c.png
+map_d nt_leaves_twistedtree_c.png
+newmtl nt_pathrocks
+Kd 1.000 1.000 1.000
+map_Kd nt_pathrocks_diffuse.png
+newmtl nt_rocks
+Kd 1.000 1.000 1.000
+map_Kd nt_rocks_diffuse.png

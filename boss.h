@@ -8,6 +8,10 @@
 //  - STEP08: HP50%以下でフェーズ2(仕様書15章)
 //      後退 → 画面が暗くなる → 咆哮・カメラ振動 → 体に赤いオーラ・攻撃速度上昇・技が増える
 //      追加技: 怒り攻撃(高速5連撃) / 大技(地面を叩いて3重の衝撃波を広げる)
+//  - 強化(調整): HP・攻撃力アップ、攻撃の間隔を短く・斬りから次の技へつなぐ、
+//      スーパーアーマー強化(連撃ではひるまない)、新技「回り込み斬り」「跳躍叩きつけ」
+//  - フェーズ2: 咆哮で宇宙へ転移(Arena)、雑魚敵「虚無の兵」を召喚、体力が少しずつ再生する
+//      (雑魚が生きている間は再生が速くなる)
 #pragma once
 
 #include "gameObject.h"
@@ -17,6 +21,14 @@
 class Boss : public GameObject
 {
 public:
+	// DREADBLADE: 同じボスの仕組みで、見た目・強さ・技の違う3体を作る
+	enum class Variant
+	{
+		Final = 0,    // 黒鉄の騎士(ラスボス): フェーズ2・宇宙転移・召喚・再生あり
+		Gatekeeper,   // 守門兵(中ボス1): 大盾と大剣。大振りで分かりやすく、攻撃後の隙が長い
+		Executioner,  // 双刃の執行者(中ボス2): 二刀流。素早い接近と連続攻撃
+	};
+
 	enum class State
 	{
 		Intro,         // 剣を地面に突き立てて待つ(戦闘開始演出・タイトル画面)
@@ -38,6 +50,9 @@ public:
 		Charge,     // 突進
 		Rage,       // 怒り攻撃(フェーズ2): 高速の5連撃
 		Wide,       // 大技(フェーズ2): 広範囲の衝撃波を3回
+		StepSlash,  // 回り込み斬り: 横へ素早く踏み込んでから薙ぎ払う
+		JumpSlam,   // 跳躍叩きつけ: 跳び上がってプレイヤーの近くへ叩きつける(着地点に予告リング)
+		Summon,     // 召喚(フェーズ2): 剣を掲げて虚無の兵を呼び出す
 		Count
 	};
 
@@ -56,10 +71,10 @@ private:
 	float m_WalkPhase = 0.0f;
 	float m_MoveBlend = 0.0f;
 
-	float m_Hp = 2600.0f;
-	float m_MaxHp = 2600.0f;
-	float m_Break = 100.0f;
-	float m_MaxBreak = 100.0f;
+	float m_Hp = 3400.0f;
+	float m_MaxHp = 3400.0f;
+	float m_Break = 130.0f;
+	float m_MaxBreak = 130.0f;
 	float m_BreakRegenDelay = 0.0f;
 
 	float m_FlashTimer = 0.0f;   // 被弾フラッシュ(実時間)
@@ -69,6 +84,14 @@ private:
 	int m_LastHitId = -1;
 
 	bool m_TitleMode = false;
+	float m_TitleImpact = 0.0f;
+	Variant m_Variant = Variant::Final;
+
+	// オープニング(OP)の演技。OPの監督(OpeningDirector)が段階と経過時間を指定する
+	bool m_OpMode = false;
+	int m_OpPose = 0;
+	float m_OpTime = 0.0f;
+	float m_DrawScale = kScale;   // タイトル画面では大きく見せる
 	bool m_IntroReleased = false;
 
 	// ---- AI・攻撃(STEP07) ----
@@ -114,6 +137,24 @@ private:
 	// 必殺技の間は時間を止める(STEP09)
 	bool m_Frozen = false;
 
+	// 強化: つなぎ技・新技
+	bool m_ChainChecked = false;     // 斬りの後に次の技へつなぐか、もう判定したか
+	float m_StepDir = 1.0f;          // 回り込む向き
+	float m_AfterImageTimer = 0.0f;
+	Vector3 m_JumpFrom{ 0, 0, 0 };
+	Vector3 m_JumpTo{ 0, 0, 0 };
+	float m_JumpY = 0.0f;            // 跳躍中の高さ(見た目と当たり判定)
+	bool m_JumpStarted = false;
+	bool m_SummonDone = false;
+	float m_SummonCooldown = 6.0f;
+	float m_FlinchImmune = 0.0f;     // ひるんだ後しばらくはひるまない(スーパーアーマー)
+
+	// フェーズ2の再生
+	float m_RegenAccum = 0.0f;       // 「+123」と表示するためにためておく回復量
+	float m_RegenNumberTimer = 0.0f;
+	float m_RegenFxTimer = 0.0f;
+	bool m_ShiftSummonDone = false;
+
 	static int s_NextHitId;
 
 	void ChangeState(State state);
@@ -129,9 +170,12 @@ private:
 	void UpdatePhaseShift(float dt);
 	void SpawnRing(int index);
 	void UpdateRings();
+	void SummonMinions(int count);
+	void UpdateRegen(float dt);
 	float DistanceToPlayer() const;
 	BlockPose BuildPose() const;
 	BlockPose BuildAttackPose() const;
+	BlockPose BuildOpeningPose() const;
 
 public:
 	void Init() override;
@@ -142,6 +186,33 @@ public:
 	bool IsCullable() const override { return false; }
 
 	void SetTitleMode(bool title) { m_TitleMode = title; }
+	// タイトル画面の覚醒演出: 必殺技を受けて光り、のけぞる(k: 1→0 へ減衰させながら毎フレーム渡す)
+	void SetTitleImpact(float k) { m_TitleImpact = k; }
+	void SetDrawScale(float scale) { m_DrawScale = scale; }
+	// 個体を決める(HP・大きさ・見た目・技)。Init()の直後に呼ぶ
+	void SetVariant(Variant variant);
+	Variant GetVariant() const { return m_Variant; }
+	bool IsMidBoss() const { return m_Variant != Variant::Final; }
+	// 空から落ちてくる登場演出(高さを与えると、そこから地面へ落ちる)
+	void DropFrom(float height) { m_JumpY = height; }
+
+	// ---- オープニング用 ----
+	enum class OpeningPose
+	{
+		Dormant = 0, // 剣を突き立て、うなだれて眠っている(目は消えている)
+		Awaken,      // 目に火がともり、顔を上げる
+		Rise,        // 剣を地面から引き抜いて構える
+		Roar,        // 天を仰いで咆哮
+		Leap,        // 跳び上がって剣を振りかぶる
+		Slam,        // 振り下ろす(主人公の剣と激突)
+	};
+	void SetOpeningMode(bool op) { m_OpMode = op; m_TitleMode = op; }
+	bool IsOpeningMode() const { return m_OpMode; }
+	void SetOpeningPose(OpeningPose pose, float time) { m_OpPose = (int)pose; m_OpTime = time; }
+	void SetOpeningHeight(float y) { m_JumpY = y; }
+	XMFLOAT3 GetHeadPosition() const { return m_Model.GetHeadPosition(); }
+	XMFLOAT3 GetBladeTip() const { return m_Model.GetBladeTip(); }
+	void DrawProjectedShadow(const XMMATRIX& shadow, const XMFLOAT4& color) const { m_Model.DrawShadow(shadow, color); }
 	void SetYaw(float yaw) { m_Yaw = yaw; }
 
 	// 戦闘開始演出が終わったら呼ぶ(Intro→Idle)
@@ -159,14 +230,28 @@ public:
 	bool IsPhase2() const { return m_Phase2; }
 	bool IsPhaseShifting() const { return m_State == State::PhaseShift; }
 	void SetFrozen(bool frozen) { m_Frozen = frozen; }
+	// 外から押す(プレイヤーの緊急回避の衝撃波)。攻撃は止めない
+	void AddKnockback(const Vector3& push) { if (m_State != State::Dead) m_Knockback += push; }
 
 	void GetHurtCapsule(Vector3& outA, Vector3& outB, float& outRadius) const;
-	float GetRadius() const { return kRadius; }
+	float GetRadius() const { return kRadius * m_DrawScale / kScale; }
 	XMFLOAT3 GetChestPosition() const { return m_Model.GetChestPosition(); }
 
 	float GetHp() const { return m_Hp; }
 	float GetMaxHp() const { return m_MaxHp; }
 	float GetBreak() const { return m_Break; }
 	float GetMaxBreak() const { return m_MaxBreak; }
-	const char* GetName() const { return m_Phase2 ? "黒鉄の騎士 -狂化-" : "黒鉄の騎士"; }
+	const char* GetName() const;
+
+	float GetJumpHeight() const { return m_JumpY; }
+	// フェーズ2の再生中か(体勢崩し・移行演出・撃破中は止まる)
+	bool IsRegenerating() const { return m_Phase2 && m_State != State::Dead && m_State != State::Break && m_State != State::PhaseShift; }
+	float GetRegenRate() const;   // 1秒あたりの回復量
+
+private:
+	float AttackSpeed() const;
+	float MoveSpeedScale() const;
+	float CooldownScale() const;
+	float DamageScale() const;
+public:
 };

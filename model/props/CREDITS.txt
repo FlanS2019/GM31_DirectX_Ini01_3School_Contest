@@ -1,0 +1,8 @@
+DREADBLADE: model\props の3Dモデル(すべてCC0 / クレジット表記不要のフリー素材)
+- Quaternius "Medieval Village MegaKit" (Standard)  https://quaternius.com/packs/medievalvillagemegakit.html   -> mv_*
+- Quaternius "Fantasy Props MegaKit" (Standard)    https://quaternius.itch.io/fantasy-props-megakit          -> fp_*
+- Quaternius "Stylized Nature MegaKit" (Standard)  https://quaternius.itch.io/stylized-nature-megakit        -> nt_*
+- Kay Lousberg "KayKit - Dungeon Pack" (Free 1.1)   https://kaylousberg.itch.io/kaykit-dungeon-pack           -> kk_*
+- env_* (地面の草・土、夕暮れの空、水面のテクスチャと板・ドーム) はこのゲーム用に自作
+元のOBJを、このゲームの読み込み用に変換している(三角形化・左手系・UVのV反転・マテリアルを props.mtl にまとめ・テクスチャ縮小)。
+葉っぱ・草花のマテリアルには map_d(アルファで切り抜く)を付けている。

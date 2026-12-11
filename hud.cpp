@@ -15,6 +15,8 @@ namespace
 	ID2D1RenderTarget* g_D2DRenderTarget = nullptr;
 	IDWriteFactory* g_DWriteFactory = nullptr;
 	IDWriteTextFormat* g_TextFormat = nullptr;
+	IDWriteTextFormat* g_DisplayFormat = nullptr; // DREADBLADE: ロゴ用のセリフ体
+	IDWriteTextFormat* g_MinchoFormat = nullptr;  // DREADBLADE: タイトルのメニュー用の明朝体
 	ID2D1SolidColorBrush* g_TextBrush = nullptr;
 	ID2D1SolidColorBrush* g_ShadowBrush = nullptr;
 	ID2D1SolidColorBrush* g_PanelBrush = nullptr;
@@ -53,6 +55,38 @@ void Hud::Init()
 
 	g_TextFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
 	g_TextFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+
+	// DREADBLADE: ロゴ用の太いセリフ体。作れなければ通常フォントで代用する
+	hr = g_DWriteFactory->CreateTextFormat(
+		L"Georgia", nullptr,
+		DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+		22.0f, L"en-us", &g_DisplayFormat);
+	if (SUCCEEDED(hr) && g_DisplayFormat)
+	{
+		g_DisplayFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+		g_DisplayFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+		g_DisplayFormat->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+	}
+	else
+	{
+		g_DisplayFormat = nullptr;
+	}
+
+	// DREADBLADE: タイトルのメニュー用の明朝体(游明朝。無いPCではDirectWriteが代わりのフォントを使う)
+	hr = g_DWriteFactory->CreateTextFormat(
+		L"Yu Mincho", nullptr,
+		DWRITE_FONT_WEIGHT_DEMI_BOLD, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+		22.0f, L"ja-jp", &g_MinchoFormat);
+	if (SUCCEEDED(hr) && g_MinchoFormat)
+	{
+		g_MinchoFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+		g_MinchoFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+		g_MinchoFormat->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+	}
+	else
+	{
+		g_MinchoFormat = nullptr;
+	}
 
 	g_D2DRenderTarget->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::White), &g_TextBrush);
 	g_D2DRenderTarget->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::Black), &g_ShadowBrush);
@@ -93,6 +127,8 @@ void Hud::Uninit()
 	if (g_PanelBrush) { g_PanelBrush->Release();      g_PanelBrush = nullptr; }
 	if (g_ShadowBrush) { g_ShadowBrush->Release();     g_ShadowBrush = nullptr; }
 	if (g_TextBrush) { g_TextBrush->Release();       g_TextBrush = nullptr; }
+	if (g_DisplayFormat) { g_DisplayFormat->Release(); g_DisplayFormat = nullptr; }
+	if (g_MinchoFormat) { g_MinchoFormat->Release(); g_MinchoFormat = nullptr; }
 	if (g_TextFormat) { g_TextFormat->Release();      g_TextFormat = nullptr; }
 	if (g_DWriteFactory) { g_DWriteFactory->Release();   g_DWriteFactory = nullptr; }
 	if (g_D2DRenderTarget) { g_D2DRenderTarget->Release(); g_D2DRenderTarget = nullptr; }
@@ -285,4 +321,163 @@ void Hud::DrawFilledPolygon(const float* xs, const float* ys, int count, float r
 	}
 
 	geometry->Release();
+}
+// ---------------------------------------------------------------------------
+// DREADBLADE: タイトルロゴ・メニュー用
+// ---------------------------------------------------------------------------
+namespace
+{
+	// 文字列から描画用レイアウトを作る(折り返しなし)。失敗したらnullptr
+	IDWriteTextLayout* CreateLayout(const char* text, float size, int font, DWRITE_TEXT_METRICS& outMetrics)
+	{
+		if (!g_Ready || !text || !text[0]) return nullptr;
+
+		int wlen = MultiByteToWideChar(CP_ACP, 0, text, -1, nullptr, 0);
+		if (wlen <= 0) return nullptr;
+		std::vector<wchar_t> wide((size_t)wlen);
+		MultiByteToWideChar(CP_ACP, 0, text, -1, wide.data(), wlen);
+		UINT32 length = (UINT32)(wlen - 1);
+
+		IDWriteTextFormat* format = g_TextFormat;
+		if (font == 1 && g_DisplayFormat) format = g_DisplayFormat;
+		else if (font == 2 && g_MinchoFormat) format = g_MinchoFormat;
+		IDWriteTextLayout* layout = nullptr;
+		HRESULT hr = g_DWriteFactory->CreateTextLayout(wide.data(), length, format, 4000.0f, size * 1.6f, &layout);
+		if (FAILED(hr) || !layout) return nullptr;
+
+		DWRITE_TEXT_RANGE fullRange = { 0, length };
+		layout->SetFontSize(size, fullRange);
+		layout->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+		layout->GetMetrics(&outMetrics);
+		return layout;
+	}
+
+	float AlignLeft(float x, float width, int align)
+	{
+		if (align == 1) return x - width * 0.5f;
+		if (align == 2) return x - width;
+		return x;
+	}
+
+	float Clamp01(float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); }
+}
+
+float Hud::MeasureText(const char* text, float size, int font)
+{
+	DWRITE_TEXT_METRICS metrics{};
+	IDWriteTextLayout* layout = CreateLayout(text, size, font, metrics);
+	if (!layout) return 0.0f;
+	layout->Release();
+	return metrics.widthIncludingTrailingWhitespace;
+}
+
+void Hud::DrawTextColor(const char* text, float x, float y, float size, int align,
+	float r, float g, float b, float a, int font)
+{
+	a = Clamp01(a);
+	if (a <= 0.0f) return;
+
+	DWRITE_TEXT_METRICS metrics{};
+	IDWriteTextLayout* layout = CreateLayout(text, size, font, metrics);
+	if (!layout) return;
+
+	ID2D1SolidColorBrush* brush = nullptr;
+	g_D2DRenderTarget->CreateSolidColorBrush(D2D1::ColorF(r, g, b, a), &brush);
+	if (brush)
+	{
+		float left = AlignLeft(x, metrics.width, align);
+		g_D2DRenderTarget->DrawTextLayout(D2D1::Point2F(left, y), layout, brush);
+		brush->Release();
+	}
+	layout->Release();
+}
+
+void Hud::DrawTextMetal(const char* text, float x, float y, float size, int align, float alpha, int font)
+{
+	alpha = Clamp01(alpha);
+	if (alpha <= 0.0f) return;
+
+	DWRITE_TEXT_METRICS metrics{};
+	IDWriteTextLayout* layout = CreateLayout(text, size, font, metrics);
+	if (!layout) return;
+
+	float left = AlignLeft(x, metrics.width, align);
+	float top = y + metrics.height * 0.18f;
+	float bottom = y + metrics.height * 0.82f;
+
+	// 黒鉄: 上は鈍く光り、中央で一度暗く落ち、下側に赤みのある反射
+	D2D1_GRADIENT_STOP stops[5] = {};
+	stops[0].position = 0.00f; stops[0].color = D2D1::ColorF(0.86f, 0.86f, 0.88f, alpha);
+	stops[1].position = 0.42f; stops[1].color = D2D1::ColorF(0.46f, 0.46f, 0.50f, alpha);
+	stops[2].position = 0.52f; stops[2].color = D2D1::ColorF(0.20f, 0.20f, 0.23f, alpha);
+	stops[3].position = 0.70f; stops[3].color = D2D1::ColorF(0.38f, 0.33f, 0.33f, alpha);
+	stops[4].position = 1.00f; stops[4].color = D2D1::ColorF(0.62f, 0.30f, 0.18f, alpha);
+
+	ID2D1GradientStopCollection* collection = nullptr;
+	if (SUCCEEDED(g_D2DRenderTarget->CreateGradientStopCollection(stops, 5, &collection)) && collection)
+	{
+		ID2D1LinearGradientBrush* brush = nullptr;
+		g_D2DRenderTarget->CreateLinearGradientBrush(
+			D2D1::LinearGradientBrushProperties(D2D1::Point2F(left, top), D2D1::Point2F(left, bottom)),
+			collection, &brush);
+		if (brush)
+		{
+			g_D2DRenderTarget->DrawTextLayout(D2D1::Point2F(left, y), layout, brush);
+			brush->Release();
+		}
+		collection->Release();
+	}
+	layout->Release();
+}
+
+void Hud::DrawTextShine(const char* text, float x, float y, float size, int align,
+	float shineX, float bandWidth, float alpha, int font)
+{
+	alpha = Clamp01(alpha);
+	if (alpha <= 0.0f || bandWidth <= 1.0f) return;
+
+	DWRITE_TEXT_METRICS metrics{};
+	IDWriteTextLayout* layout = CreateLayout(text, size, font, metrics);
+	if (!layout) return;
+
+	float left = AlignLeft(x, metrics.width, align);
+	float top = y;
+	float bottom = y + metrics.height;
+
+	// 斜めの光の帯(帯の外は透明)
+	D2D1_GRADIENT_STOP stops[3] = {};
+	stops[0].position = 0.0f; stops[0].color = D2D1::ColorF(1.0f, 0.95f, 0.85f, 0.0f);
+	stops[1].position = 0.5f; stops[1].color = D2D1::ColorF(1.0f, 0.95f, 0.85f, alpha);
+	stops[2].position = 1.0f; stops[2].color = D2D1::ColorF(1.0f, 0.95f, 0.85f, 0.0f);
+
+	ID2D1GradientStopCollection* collection = nullptr;
+	if (SUCCEEDED(g_D2DRenderTarget->CreateGradientStopCollection(stops, 3, &collection)) && collection)
+	{
+		ID2D1LinearGradientBrush* brush = nullptr;
+		// 勾配の向きを少し下向きに傾けると、帯は「/」の形に斜めになる
+		float midY = (top + bottom) * 0.5f;
+		g_D2DRenderTarget->CreateLinearGradientBrush(
+			D2D1::LinearGradientBrushProperties(
+				D2D1::Point2F(shineX - bandWidth * 0.5f, midY - bandWidth * 0.18f),
+				D2D1::Point2F(shineX + bandWidth * 0.5f, midY + bandWidth * 0.18f)),
+			collection, &brush);
+		if (brush)
+		{
+			g_D2DRenderTarget->DrawTextLayout(D2D1::Point2F(left, y), layout, brush);
+			brush->Release();
+		}
+		collection->Release();
+	}
+	layout->Release();
+}
+
+void Hud::DrawLine(float x0, float y0, float x1, float y1, float width, float r, float g, float b, float a)
+{
+	if (!g_Ready || a <= 0.0f) return;
+
+	ID2D1SolidColorBrush* brush = nullptr;
+	g_D2DRenderTarget->CreateSolidColorBrush(D2D1::ColorF(r, g, b, a), &brush);
+	if (!brush) return;
+	g_D2DRenderTarget->DrawLine(D2D1::Point2F(x0, y0), D2D1::Point2F(x1, y1), brush, width);
+	brush->Release();
 }

@@ -27,6 +27,11 @@ private:
 	float m_Mood = 0.0f;
 	XMFLOAT3 m_Tint{ 1.0f, 1.0f, 1.0f };
 
+	// DREADBLADE: 一瞬だけ明るくする(タイトル画面の遠雷)
+	float m_FlashBoost = 0.0f;
+	float m_FlashDecay = 4.0f;
+	XMFLOAT3 m_FlashColor{ 1.0f, 1.0f, 1.0f };
+
 	void Push();
 
 public:
@@ -39,6 +44,7 @@ public:
 	bool UpdatesWhilePaused() const override { return true; } // ポーズ中に光量を変えても即反映
 
 	void SetDirection(const XMFLOAT4& direction) { m_Direction = direction; }
+	XMFLOAT4 GetDirection() const { return m_Direction; }
 	void SetDiffuse(const XMFLOAT4& diffuse) { m_Diffuse = diffuse; }
 	void SetAmbient(const XMFLOAT4& ambient) { m_Ambient = ambient; }
 
@@ -49,5 +55,16 @@ public:
 	void SetOverrideMood(bool active, float darkness = 0.0f, const XMFLOAT3& tint = XMFLOAT3(1.0f, 1.0f, 1.0f))
 	{
 		m_OverrideActive = active; m_OverrideMood = darkness; m_OverrideTint = tint;
+	}
+	// 雰囲気をなめらかに変えず、すぐ目標の値にする(シーン開始時)
+	void SnapMood()
+	{
+		m_Mood = m_OverrideActive ? m_OverrideMood : m_BaseMood;
+		m_Tint = m_OverrideActive ? m_OverrideTint : m_BaseTint;
+	}
+	// 一瞬だけ明るくして、duration秒かけて元に戻す(稲妻・遠雷)
+	void Flash(float amount, float duration, const XMFLOAT3& color = XMFLOAT3(1.0f, 1.0f, 1.0f))
+	{
+		m_FlashBoost = amount; m_FlashDecay = (duration > 0.01f) ? amount / duration : 100.0f; m_FlashColor = color;
 	}
 };

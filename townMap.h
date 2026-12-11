@@ -1,0 +1,80 @@
+// townMap.h
+// DREADBLADE: 拠点の町(ストーリー・町・装備成長システム仕様書 4章)。
+//   3Dモデル(フリー素材 CC0)を組み立てた小さな町。歩いて回れる立体の空間で、建物の形・看板・明かりの色で場所が分かるようにする。
+//   家・石畳・塀・街灯・木や草の配置は model\layout\town.txt(PropLayout)。ここでは人・動く物・店先の品物を受け持つ。
+//    - 北: 町長の館(メインの依頼・次のステージの解放)
+//    - 西: 武器屋(剣・大剣の購入と装備変更)  東: 道具屋(回復薬)
+//    - 中央: 噴水の広場  南: 町の門(ここから各ステージへ出発)
+//   建物・柵の当たり(Player::Collider)と、話しかけられる人(Npc)の一覧もここで持つ。
+#pragma once
+
+#include "gameObject.h"
+#include "blockCharacter.h"
+#include "Player.h"
+#include "propLayout.h"
+#include <vector>
+
+class TownMap : public GameObject
+{
+public:
+	enum class Role
+	{
+		Mayor,       // 町長(メインクエスト)
+		WeaponShop,  // 武器屋
+		ItemShop,    // 道具屋
+		Guard,       // 門番(出発)
+		Villager,    // 町の人(一言)
+	};
+
+	struct Npc
+	{
+		const char* name;
+		Role role;
+		int talkId;            // 町の人の台詞の番号
+		Vector3 position;
+		float baseYaw;         // 普段向いている方向
+		float yaw;
+		float scale;
+		Vector3 talkPoint;     // プレイヤーがここに近づくと話しかけられる
+		float talkRadius;
+		bool drawWeapon;
+		BlockCharacter model;
+		float phase;
+	};
+
+	// 建物の上に浮かぶ名前(近づくと表示)
+	struct Label
+	{
+		const char* text;
+		Vector3 position;
+	};
+
+private:
+	std::vector<Player::Collider> m_Colliders;
+	std::vector<Npc> m_Npcs;
+	std::vector<Label> m_Labels;
+	PropLayout m_Layout;
+	float m_Time = 0.0f;
+
+	void AddBox(float minX, float minZ, float maxX, float maxZ) { m_Colliders.push_back({ minX, minZ, maxX, maxZ }); }
+	void BuildNpcs();
+
+	void DrawSky();
+	void DrawShopGoods();
+	void AddFountainSpray();
+
+public:
+	void Init() override;
+	void Uninit() override;
+	void Update() override;
+	void Draw() override;
+
+	bool IsCullable() const override { return false; }
+
+	std::vector<Npc>& GetNpcs() { return m_Npcs; }
+	const std::vector<Label>& GetLabels() const { return m_Labels; }
+
+	// 町に来た時のプレイヤーの位置と向き
+	static const Vector3 kSpawn;
+	static const float kSpawnYaw;
+};

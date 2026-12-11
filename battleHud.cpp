@@ -12,6 +12,10 @@
 #include "battle.h"
 #include "gameTime.h"
 #include "combat.h"
+#include "minion.h"
+#include "subtitle.h"
+#include "gameFlow.h"
+#include "progress.h"
 #include <cstdio>
 #include <cstring>
 #include <cmath>
@@ -80,6 +84,8 @@ void BattleHud::Update()
 
 	if (s_NoticeTimer > 0.0f) s_NoticeTimer -= dt;
 	if (s_FlashTimer > 0.0f) s_FlashTimer -= dt;
+	Progress::UpdateTimers(dt);
+	Subtitle::Update(dt);
 
 	Boss* boss = Manager::GetGameObject<Boss>();
 	if (boss)
@@ -122,10 +128,20 @@ void BattleHud::Draw()
 		Hud::DrawVignette(0.35f + 0.08f * sinf(m_Time * 3.0f));
 	}
 
-	// 必殺技中: 上下に黒い帯(シネマスコープ)
+	// ジャスト回避のスロー中: 画面全体を青紫に染める
+	if (player && player->IsWitchTime())
+	{
+		float remain = Saturate(GameTime::EnemySlowRemaining() / Player::kWitchDuration);
+		float fadeOut = Saturate(remain / 0.15f);
+		Hud::DrawFullScreenTint(0.30f, 0.20f, 0.70f, (0.10f + 0.03f * sinf(m_Time * 6.0f)) * fadeOut);
+		Hud::DrawVignette(0.45f * fadeOut);
+	}
+
+	// 必殺技中・演出中: 上下に黒い帯(シネマスコープ)
+	bool eventView = IsEventView();
 	{
 		static float s_Letterbox = 0.0f;
-		float target = (player && player->IsUltimate()) ? 1.0f : 0.0f;
+		float target = ((player && player->IsUltimate()) || eventView) ? 1.0f : 0.0f;
 		s_Letterbox += (target - s_Letterbox) * 0.15f;
 		if (s_Letterbox > 0.01f)
 		{
@@ -142,18 +158,42 @@ void BattleHud::Draw()
 		Hud::DrawFullScreenTint(s_FlashColor[0], s_FlashColor[1], s_FlashColor[2], s_FlashColor[3] * k * k);
 	}
 
+	bool cinematic = player && player->IsUltimate();
+	if (!cinematic) DrawMinionBars();
 	DrawDamageNumbers();
 
-	bool cinematic = player && player->IsUltimate();
-	if (Battle::GetPhase() != Battle::Phase::Intro && !cinematic)
+	Battle::Phase phase = Battle::GetPhase();
+	if (phase != Battle::Phase::Intro && !cinematic && !eventView)
 	{
-		DrawBossGauge();
+		if (phase != Battle::Phase::BossIntro) DrawBossGauge();
 		DrawPlayerGauge();
 		DrawCombo();
+		DrawWaveInfo();
+	}
+
+	// ジャスト回避の残り時間
+	if (player && player->IsWitchTime() && !cinematic)
+	{
+		float remain = Saturate(GameTime::EnemySlowRemaining() / Player::kWitchDuration);
+		const float w = 420.0f;
+		float x = SCREEN_WIDTH * 0.5f - w * 0.5f;
+		float y = 200.0f;
+		Hud::DrawTextAlpha("SLOW  - ダメージUP -", SCREEN_WIDTH * 0.5f, y - 40.0f, 30.0f, true, 0.9f);
+		DrawBar(x, y, w, 10.0f, remain, 0.65f, 0.55f, 1.0f);
+	}
+
+	// 被弾中: 緊急回避できることを知らせる
+	if (player && player->CanEmergencyEscape() && Battle::IsFighting())
+	{
+		float blink = 0.6f + 0.4f * sinf(m_Time * 14.0f);
+		Hud::DrawTextAlpha("Space: 緊急回避!", SCREEN_WIDTH * 0.5f, SCREEN_HEIGHT - 300.0f, 40.0f, true, blink);
 	}
 
 	DrawNotice();
 	DrawPhaseText();
+
+	// 字幕(演出中は下の黒帯の中、戦闘中は画面下の中央)
+	Subtitle::Draw(eventView ? SCREEN_HEIGHT - 58.0f : SCREEN_HEIGHT - 205.0f);
 
 	PauseMenu* pause = Manager::GetGameObject<PauseMenu>();
 	if (pause) pause->DrawUI();
@@ -192,6 +232,22 @@ void BattleHud::DrawBossGauge()
 		DrawBar(kBossBarX, by, kBossBarW, kBreakBarH, breakRatio, 0.95f, 0.75f, 0.20f);
 	}
 	Hud::DrawTextAlpha("BREAK", kBossBarX - 90.0f, by - 7.0f, 20.0f, false, 0.85f);
+
+	// フェーズ2の再生: HPバーの先端が緑に脈打つ + 回復速度の表示
+	if (boss->IsRegenerating() && hp > 0.0f)
+	{
+		float pulse = 0.5f + 0.5f * sinf(m_Time * 6.0f);
+		float edge = kBossBarW * Saturate(hp);
+		float w = 26.0f + 10.0f * pulse;
+		if (w > edge) w = edge;
+		Hud::DrawFilledRect(kBossBarX + edge - w, kBossBarY, w, kBossBarH, 0.30f, 1.0f, 0.45f, 0.35f + 0.35f * pulse);
+
+		int minions = Minion::CountAlive();
+		char buf[96];
+		if (minions > 0) sprintf_s(buf, "再生中 +%d/秒 (虚無の兵 x%d)", (int)(boss->GetRegenRate() + 0.5f), minions);
+		else sprintf_s(buf, "再生中 +%d/秒", (int)(boss->GetRegenRate() + 0.5f));
+		Hud::DrawTextAlpha(buf, kBossBarX + kBossBarW + 18.0f, kBossBarY - 2.0f, 22.0f, false, 0.65f + 0.35f * pulse);
+	}
 
 	// 体勢崩しの瞬間に大きく「BREAK!」
 	if (m_BreakFlash > 0.0f)
@@ -262,7 +318,36 @@ void BattleHud::DrawPlayerGauge()
 		}
 	}
 
-	Hud::DrawTextAlpha("武器: 大剣", kPlayerBarX + kPlayerBarW - 150.0f, kPlayerBarY - 34.0f, 24.0f, false, 0.95f);
+	// 緊急回避: クールタイムの回復具合
+	{
+		float ready = Saturate(player->GetEscapeReady01());
+		bool ok = ready >= 1.0f;
+		float y = kPlayerBarY + 54.0f;
+		Hud::DrawTextAlpha(ok ? "緊急回避 OK" : "緊急回避", kPlayerBarX, y, 18.0f, false, ok ? 1.0f : 0.5f);
+		float r = ok ? 0.45f : 0.40f, g = ok ? 1.0f : 0.45f, b = ok ? 0.95f : 0.5f;
+		DrawBar(kPlayerBarX + 120.0f, y + 4.0f, kPlayerBarW - 120.0f, 7.0f, ready, r, g, b, 1.0f);
+	}
+
+	{
+		char buf[64];
+		sprintf_s(buf, "武器: %s", Progress::GetEquippedInfo().name);
+		Hud::DrawTextAlpha(buf, kPlayerBarX + kPlayerBarW - 150.0f, kPlayerBarY - 34.0f, 24.0f, false, 0.95f);
+
+		// 回復薬(F)とルーン
+		int potions = Progress::GetItemCount(Progress::Potion);
+		int hiPotions = Progress::GetItemCount(Progress::HiPotion);
+		float px = kPlayerBarX + kPlayerBarW + 40.0f;
+		float py = kPlayerBarY + 2.0f;
+		sprintf_s(buf, "回復薬 %d / 上級 %d  [F]", potions, hiPotions);
+		Hud::DrawTextAlpha(buf, px, py, 22.0f, false, (potions + hiPotions > 0) ? 0.95f : 0.45f);
+		sprintf_s(buf, "%d ルーン", Progress::GetRunes());
+		Hud::DrawTextAlpha(buf, px, py + 32.0f, 22.0f, false, 0.85f);
+		if (Progress::GetGainTimer() > 0.0f)
+		{
+			sprintf_s(buf, "+%d", Progress::GetLastGain());
+			Hud::DrawTextAlpha(buf, px + 170.0f, py + 30.0f - (1.4f - Progress::GetGainTimer()) * 10.0f, 24.0f, false, Saturate(Progress::GetGainTimer() / 0.4f));
+		}
+	}
 
 	// 反撃チャンス中の表示
 	if (player->GetCounterTimer() > 0.0f)
@@ -274,7 +359,7 @@ void BattleHud::DrawPlayerGauge()
 	// 操作ヒント(右下・2行)
 	Hud::DrawTextAlpha("左クリック:攻撃  右クリック:強攻撃  Space:回避  Shift:ガード(直前で押すとパリィ)",
 		SCREEN_WIDTH - 40.0f - 980.0f, SCREEN_HEIGHT - 80.0f, 20.0f, false, 0.55f);
-	Hud::DrawTextAlpha("Q:武器スキル  R:必殺技(ゲージMAX)  Tab:ロックオン切替  ESC:ポーズ",
+	Hud::DrawTextAlpha("Q:武器スキル  R:必殺技  F:回復薬  被弾中Space:緊急回避  Tab:ロックオン  ESC:ポーズ",
 		SCREEN_WIDTH - 40.0f - 980.0f, SCREEN_HEIGHT - 50.0f, 20.0f, false, 0.55f);
 }
 
@@ -316,7 +401,17 @@ void BattleHud::DrawDamageNumbers()
 		float size = (n.heavy ? 52.0f : 38.0f) * (0.7f + 0.3f * popIn) + (1.0f - popIn) * 18.0f;
 
 		char buf[16];
-		sprintf_s(buf, "%d", n.value);
+		if (n.heal)
+		{
+			// 回復量: 緑の光の上に「+N」
+			size *= 0.8f;
+			Hud::DrawFilledEllipse(sx, sy, size * 1.1f, size * 0.55f, 0.15f, 0.85f, 0.30f, 0.45f * alpha);
+			sprintf_s(buf, "+%d", n.value);
+		}
+		else
+		{
+			sprintf_s(buf, "%d", n.value);
+		}
 		Hud::DrawTextAlpha(buf, sx, sy - size * 0.5f, size, true, alpha);
 	}
 }
@@ -336,51 +431,239 @@ void BattleHud::DrawNotice()
 	Hud::DrawTextAlpha(s_NoticeText, centerX, y, size, true, alpha);
 }
 
+bool BattleHud::IsEventView() const
+{
+	float t = Battle::GetPhaseTime();
+	switch (Battle::GetPhase())
+	{
+	case Battle::Phase::Intro:
+		return !Battle::IsShortIntro() && Battle::GetBattleStartTime() < 0.0f;
+	case Battle::Phase::BossIntro:
+		return !Battle::IsShortBossIntro() && t < 3.4f;
+	case Battle::Phase::AreaClear:
+		return t >= 1.6f && t < Battle::kAreaClearTextTime;
+	default:
+		return false;
+	}
+}
+
+void BattleHud::DrawWaveInfo()
+{
+	if (!Battle::HasWaves() || !Battle::IsFighting()) return;
+	if (Manager::GetGameObject<Boss>()) return;
+	int wave = Battle::GetWave();
+	if (wave <= 0) return;
+
+	char buf[64];
+	sprintf_s(buf, "WAVE %d / %d", wave, Battle::GetWaveCount());
+	Hud::DrawTextColor(buf, SCREEN_WIDTH * 0.5f, 34.0f, 34.0f, 1, 0.95f, 0.90f, 0.82f, 0.95f, 1);
+	sprintf_s(buf, "残りの敵  %d", Minion::CountAlive());
+	Hud::DrawTextAlpha(buf, SCREEN_WIDTH * 0.5f, 84.0f, 24.0f, true, 0.85f);
+	Hud::DrawTextAlpha(GameFlow::GetObjective(Battle::GetStage()), SCREEN_WIDTH * 0.5f, 118.0f, 20.0f, true, 0.6f);
+}
+
 void BattleHud::DrawPhaseText()
 {
 	const float centerX = SCREEN_WIDTH * 0.5f;
 	float t = Battle::GetPhaseTime();
 	Battle::Phase phase = Battle::GetPhase();
+	int stage = Battle::GetStage();
 
 	if (phase == Battle::Phase::Intro)
 	{
-		// 仕様書19.1: 暗転 → ステージ表示 → 「BATTLE START」
-		float a = Saturate((t - 0.35f) / 0.25f) * (1.0f - Saturate((t - 1.45f) / 0.3f));
-		float size = 122.0f - Saturate((t - 0.35f) / 0.25f) * 12.0f;
-		if (a > 0.0f)
+		// エリア名と目的(導入演出の前半)
+		float cardStart = Battle::IsShortIntro() ? 0.1f : 0.6f;
+		float cardEnd = Battle::IsShortIntro() ? Battle::GetIntroEventEnd() + 0.2f : 4.4f;
+		float ca = Saturate((t - cardStart) / 0.4f) * (1.0f - Saturate((t - cardEnd) / 0.5f));
+		if (ca > 0.0f)
 		{
-			Hud::DrawFilledRect(0.0f, SCREEN_HEIGHT * 0.5f - 90.0f, (float)SCREEN_WIDTH, 180.0f, 0.0f, 0.0f, 0.0f, 0.45f * a);
-			Hud::DrawTextAlpha("BATTLE START", centerX, SCREEN_HEIGHT * 0.5f - size * 0.62f, size, true, a);
+			float y = 250.0f;
+			Hud::DrawLine(centerX - 260.0f * ca, y + 8.0f, centerX + 260.0f * ca, y + 8.0f, 2.0f, 0.85f, 0.35f, 0.12f, 0.9f * ca);
+			Hud::DrawTextColor(GameFlow::GetAreaLabel(stage), centerX, y + 18.0f, 40.0f, 1, 0.95f, 0.55f, 0.25f, ca, 1);
+			Hud::DrawTextColor(GameFlow::GetAreaName(stage), centerX + 2.0f, y + 72.0f, 62.0f, 1, 0.0f, 0.0f, 0.0f, 0.8f * ca, 0);
+			Hud::DrawTextColor(GameFlow::GetAreaName(stage), centerX, y + 70.0f, 62.0f, 1, 0.97f, 0.94f, 0.88f, ca, 0);
+			Hud::DrawLine(centerX - 260.0f * ca, y + 152.0f, centerX + 260.0f * ca, y + 152.0f, 2.0f, 0.85f, 0.35f, 0.12f, 0.9f * ca);
+			Hud::DrawTextAlpha(GameFlow::GetObjective(stage), centerX, y + 168.0f, 26.0f, true, 0.9f * ca);
 		}
+
+		// 仕様書19.1: 「BATTLE START」
+		float bt = Battle::GetBattleStartTime();
+		if (bt >= 0.0f)
+		{
+			float a = Saturate(bt / 0.25f) * (1.0f - Saturate((bt - 1.2f) / 0.3f));
+			float size = 122.0f - Saturate(bt / 0.25f) * 12.0f;
+			if (a > 0.0f)
+			{
+				Hud::DrawFilledRect(0.0f, SCREEN_HEIGHT * 0.5f - 90.0f, (float)SCREEN_WIDTH, 180.0f, 0.0f, 0.0f, 0.0f, 0.45f * a);
+				Hud::DrawTextAlpha("BATTLE START", centerX, SCREEN_HEIGHT * 0.5f - size * 0.62f, size, true, a);
+			}
+		}
+		return;
+	}
+
+	if (phase == Battle::Phase::BossIntro)
+	{
+		// 中ボスの名前
+		Boss* boss = Manager::GetGameObject<Boss>();
+		if (!boss) return;
+		float start = Battle::IsShortBossIntro() ? 0.6f : 1.2f;
+		float end = Battle::IsShortBossIntro() ? 2.2f : 3.6f;
+		float a = Saturate((t - start) / 0.3f) * (1.0f - Saturate((t - end) / 0.4f));
+		if (a <= 0.0f) return;
+		const char* epithet = (boss->GetVariant() == Boss::Variant::Gatekeeper) ? "GATEKEEPER" : "THE TWIN-BLADED EXECUTIONER";
+		float y = 230.0f;
+		Hud::DrawTextAlpha("─ 中ボス ─", centerX, y, 26.0f, true, 0.85f * a);
+		Hud::DrawTextColor(boss->GetName(), centerX + 3.0f, y + 43.0f, 76.0f, 1, 0.0f, 0.0f, 0.0f, 0.8f * a, 0);
+		Hud::DrawTextColor(boss->GetName(), centerX, y + 40.0f, 76.0f, 1, 1.0f, 0.88f, 0.75f, a, 0);
+		Hud::DrawTextColor(epithet, centerX, y + 138.0f, 26.0f, 1, 0.95f, 0.50f, 0.22f, 0.9f * a, 1);
+		return;
+	}
+
+	if (phase == Battle::Phase::AreaClear)
+	{
+		float a = Saturate((t - Battle::kAreaClearTextTime) / 0.5f);
+		if (a <= 0.0f) return;
+		Hud::DrawFilledRect(0.0f, SCREEN_HEIGHT * 0.5f - 200.0f, (float)SCREEN_WIDTH, 560.0f, 0.0f, 0.0f, 0.0f, 0.5f * a);
+		Hud::DrawTextColor("STAGE CLEAR", centerX, SCREEN_HEIGHT * 0.5f - 190.0f, 110.0f, 1, 1.0f, 0.90f, 0.70f, a, 1);
+		char buf[160];
+		sprintf_s(buf, "%s  %s  突破", GameFlow::GetAreaLabel(stage), GameFlow::GetAreaName(stage));
+		Hud::DrawTextAlpha(buf, centerX, SCREEN_HEIGHT * 0.5f - 40.0f, 32.0f, true, a);
+		Hud::DrawTextColor("封印の核を取り戻した　　報酬 150 ルーン ＋ 帰還報酬 100 ルーン", centerX, SCREEN_HEIGHT * 0.5f + 4.0f, 26.0f, 1,
+			0.70f, 0.88f, 1.0f, a, 2);
+		Player* player = Manager::GetGameObject<Player>();
+		if (player)
+		{
+			int sec = (int)Battle::GetBattleTime();
+			sprintf_s(buf, "時間 %d:%02d    最大コンボ %d    被ダメージ %d    パリィ %d    回避 %d",
+				sec / 60, sec % 60, player->GetMaxCombo(), (int)player->GetDamageTaken(), player->GetParryCount(), player->GetDodgeSuccessCount());
+			Hud::DrawTextAlpha(buf, centerX, SCREEN_HEIGHT * 0.5f + 50.0f, 26.0f, true, 0.9f * a);
+		}
+		DrawEndMenu(a);
 		return;
 	}
 
 	if (phase != Battle::Phase::Victory && phase != Battle::Phase::Defeat) return;
 
 	bool victory = (phase == Battle::Phase::Victory);
+	Player* player = Manager::GetGameObject<Player>();
+
+	if (victory)
+	{
+		// リザルト(全エリアの合計と評価)
+		float a = Saturate((t - Battle::kVictoryResultTime) / 0.6f);
+		if (a <= 0.0f) return;
+		GameFlow::Record total = GameFlow::GetTotal();
+		if (player)
+		{
+			total.time += Battle::GetBattleTime();
+			total.damageDealt += player->GetTotalDamage();
+			total.damageTaken += player->GetDamageTaken();
+			if (player->GetMaxCombo() > total.maxCombo) total.maxCombo = player->GetMaxCombo();
+			total.parries += player->GetParryCount();
+			total.dodges += player->GetDodgeSuccessCount();
+		}
+		Hud::DrawFilledRect(0.0f, SCREEN_HEIGHT * 0.5f - 240.0f, (float)SCREEN_WIDTH, 600.0f, 0.0f, 0.0f, 0.0f, 0.55f * a);
+		Hud::DrawTextAlpha("VICTORY", centerX, SCREEN_HEIGHT * 0.5f - 230.0f, 110.0f, true, a);
+
+		const char* rank = GameFlow::CalcRank(total);
+		Hud::DrawTextAlpha("評価", centerX + 330.0f, SCREEN_HEIGHT * 0.5f - 205.0f, 26.0f, true, 0.8f * a);
+		Hud::DrawTextColor(rank, centerX + 330.0f, SCREEN_HEIGHT * 0.5f - 175.0f, 96.0f, 1, 1.0f, 0.72f, 0.25f, a, 1);
+
+		int sec = (int)total.time;
+		char buf[160];
+		sprintf_s(buf, "クリア時間 %d:%02d    与えたダメージ %d    最大コンボ %d",
+			sec / 60, sec % 60, (int)total.damageDealt, total.maxCombo);
+		Hud::DrawTextAlpha(buf, centerX, SCREEN_HEIGHT * 0.5f - 40.0f, 26.0f, true, a);
+		sprintf_s(buf, "被ダメージ %d    パリィ成功 %d    回避成功 %d",
+			(int)total.damageTaken, total.parries, total.dodges);
+		Hud::DrawTextAlpha(buf, centerX, SCREEN_HEIGHT * 0.5f + 2.0f, 26.0f, true, a);
+		Hud::DrawTextAlpha("(全ステージの合計)", centerX, SCREEN_HEIGHT * 0.5f + 44.0f, 20.0f, true, 0.6f * a);
+		DrawEndMenu(a);
+		return;
+	}
+
 	float a = Saturate((t - 1.0f) / 0.6f);
 	if (a <= 0.0f) return;
 
-	Hud::DrawFilledRect(0.0f, SCREEN_HEIGHT * 0.5f - 150.0f, (float)SCREEN_WIDTH, 330.0f, 0.0f, 0.0f, 0.0f, 0.5f * a);
-	Hud::DrawTextAlpha(victory ? "VICTORY" : "DEFEAT", centerX, SCREEN_HEIGHT * 0.5f - 130.0f, 120.0f, true, a);
+	Hud::DrawFilledRect(0.0f, SCREEN_HEIGHT * 0.5f - 150.0f, (float)SCREEN_WIDTH, 500.0f, 0.0f, 0.0f, 0.0f, 0.5f * a);
+	Hud::DrawTextAlpha("DEFEAT", centerX, SCREEN_HEIGHT * 0.5f - 130.0f, 120.0f, true, a);
 
-	Player* player = Manager::GetGameObject<Player>();
 	if (player)
 	{
 		int sec = (int)Battle::GetBattleTime();
 		char buf[160];
-		sprintf_s(buf, "戦闘時間 %d:%02d    与えたダメージ %d    最大コンボ %d",
-			sec / 60, sec % 60, (int)player->GetTotalDamage(), player->GetMaxCombo());
+		sprintf_s(buf, "%s  %s    戦闘時間 %d:%02d    最大コンボ %d",
+			GameFlow::GetAreaLabel(stage), GameFlow::GetAreaName(stage), sec / 60, sec % 60, player->GetMaxCombo());
 		Hud::DrawTextAlpha(buf, centerX, SCREEN_HEIGHT * 0.5f + 30.0f, 26.0f, true, a);
 
 		sprintf_s(buf, "被ダメージ %d    パリィ成功 %d    回避成功 %d",
 			(int)player->GetDamageTaken(), player->GetParryCount(), player->GetDodgeSuccessCount());
 		Hud::DrawTextAlpha(buf, centerX, SCREEN_HEIGHT * 0.5f + 72.0f, 26.0f, true, a);
 	}
+	DrawEndMenu(a);
+}
 
-	if (t >= Battle::kEndInputDelay)
+void BattleHud::DrawEndMenu(float a)
+{
+	// 決着後のメニュー(選択式)
+	if (!Battle::IsEndMenuOpen()) return;
+
+	const float centerX = SCREEN_WIDTH * 0.5f;
+	const float rowH = Battle::kEndRowH;
+	const float halfW = Battle::kEndHalfWidth;
+	float pulse = 0.75f + 0.25f * sinf(m_Time * 5.0f);
+	int selected = Battle::GetEndSelected();
+
+	if (!Battle::IsEndConfirmQuit())
 	{
-		float blink = 0.55f + 0.45f * sinf(m_Time * 4.0f);
-		Hud::DrawTextAlpha("Enter / クリック: もう一度戦う     Backspace / T: タイトルへ", centerX, SCREEN_HEIGHT * 0.5f + 125.0f, 26.0f, true, blink);
+		for (int i = 0; i < 3; i++)
+		{
+			float y = Battle::GetEndRowY(i);
+			bool sel = (i == selected);
+			Hud::DrawFilledRect(centerX - halfW, y, halfW * 2.0f, rowH - 8.0f,
+				sel ? 0.75f : 0.10f, sel ? 0.15f : 0.10f, sel ? 0.12f : 0.12f, (sel ? 0.55f * pulse : 0.55f) * a);
+			char buf[48];
+			sprintf_s(buf, sel ? "> %s <" : "%s", Battle::GetEndLabel(i));
+			Hud::DrawTextAlpha(buf, centerX, y + 8.0f, 32.0f, true, (sel ? 1.0f : 0.7f) * a);
+		}
+	}
+	else
+	{
+		Hud::DrawTextAlpha("ゲームを終了しますか?", centerX, Battle::GetEndRowY(0) + 8.0f, 32.0f, true, a);
+		const char* labels[2] = { "いいえ", "はい" };
+		for (int i = 0; i < 2; i++)
+		{
+			float y = Battle::GetEndRowY(i + 1);
+			bool sel = (i == selected);
+			Hud::DrawFilledRect(centerX - halfW, y, halfW * 2.0f, rowH - 8.0f,
+				sel ? 0.75f : 0.10f, sel ? 0.15f : 0.10f, sel ? 0.12f : 0.12f, (sel ? 0.55f * pulse : 0.55f) * a);
+			char buf[48];
+			sprintf_s(buf, sel ? "> %s <" : "%s", labels[i]);
+			Hud::DrawTextAlpha(buf, centerX, y + 8.0f, 32.0f, true, (sel ? 1.0f : 0.7f) * a);
+		}
+	}
+	Hud::DrawTextAlpha("W/S・マウスで選択   Enter・クリックで決定", centerX, Battle::GetEndRowY(3) + 8.0f, 22.0f, true, 0.6f * a);
+}
+
+void BattleHud::DrawMinionBars()
+{
+	Camera* camera = Manager::GetGameObject<Camera>();
+	if (!camera) return;
+
+	// 雑魚敵の頭上の小さなHPバー
+	std::vector<Minion*> minions = Manager::GetGameObjects<Minion>();
+	for (Minion* m : minions)
+	{
+		float a = m->GetHpBarAlpha();
+		if (a <= 0.0f) continue;
+
+		Vector3 head = FromXM(m->GetHeadPosition()) + Vector3(0.0f, 0.55f, 0.0f);
+		float sx, sy;
+		if (!camera->WorldToScreen(head, sx, sy)) continue;
+
+		const float w = 74.0f;
+		const float h = 8.0f;
+		float ratio = m->GetHp() / m->GetMaxHp();
+		DrawBar(sx - w * 0.5f, sy, w, h, ratio, 0.70f, 0.35f, 1.0f, a);
 	}
 }

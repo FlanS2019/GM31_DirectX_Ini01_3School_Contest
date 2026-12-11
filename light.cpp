@@ -25,6 +25,12 @@ void Light::Update()
 	m_Tint.x += (targetTint.x - m_Tint.x) * k;
 	m_Tint.y += (targetTint.y - m_Tint.y) * k;
 	m_Tint.z += (targetTint.z - m_Tint.z) * k;
+
+	if (m_FlashBoost > 0.0f)
+	{
+		m_FlashBoost -= m_FlashDecay / 60.0f;
+		if (m_FlashBoost < 0.0f) m_FlashBoost = 0.0f;
+	}
 	Push();
 }
 
@@ -45,11 +51,16 @@ void Light::Push()
 	float tg = (1.0f + (m_Tint.y - 1.0f) * mix) * dark * m_BrightnessScale;
 	float tb = (1.0f + (m_Tint.z - 1.0f) * mix) * dark * m_BrightnessScale;
 
+	// ˆîÈ: •½sŒõ‚ÆŠÂ‹«Œõ‚ðˆêu‚¾‚¯‘«‚·
+	float fr = m_FlashBoost * m_FlashColor.x;
+	float fg = m_FlashBoost * m_FlashColor.y;
+	float fb = m_FlashBoost * m_FlashColor.z;
+
 	LIGHT light{};
 	light.Enable = TRUE;
 	light.IsSpot = FALSE;
 	light.Direction = m_Direction;
-	light.Diffuse = XMFLOAT4(m_Diffuse.x * tr, m_Diffuse.y * tg, m_Diffuse.z * tb, 1.0f);
-	light.Ambient = XMFLOAT4(m_Ambient.x * tr, m_Ambient.y * tg, m_Ambient.z * tb, 1.0f);
+	light.Diffuse = XMFLOAT4(m_Diffuse.x * tr + fr, m_Diffuse.y * tg + fg, m_Diffuse.z * tb + fb, 1.0f);
+	light.Ambient = XMFLOAT4(m_Ambient.x * tr + fr * 0.35f, m_Ambient.y * tg + fg * 0.35f, m_Ambient.z * tb + fb * 0.35f, 1.0f);
 	Renderer::SetLight(light);
 }

@@ -43,6 +43,8 @@ namespace
 	}
 }
 
+bool PauseMenu::s_Blocked = false;
+
 void PauseMenu::Open()
 {
 	m_State = State::Root;
@@ -80,7 +82,7 @@ void PauseMenu::Update()
 		// Manager::IsChangingScene()でガードする。
 		// STEP08: DebugManagerが開いている間はPauseMenuを開かせない
 		// (マウスキャプチャの制御がぶつからないように -- debugManager.cpp側にも同様のガードがある)。
-		if (Input::GetKeyTrigger(VK_ESCAPE) && !Manager::IsChangingScene())
+		if (Input::GetKeyTrigger(VK_ESCAPE) && !Manager::IsChangingScene() && !s_Blocked)
 		{
 			Open();
 		}

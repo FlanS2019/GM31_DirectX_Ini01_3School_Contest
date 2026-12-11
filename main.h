@@ -22,7 +22,7 @@ using namespace DirectX;
 #if _DEBUG
 #pragma comment (lib, "DirectXTex_Debug.lib")
 #else
-#pragma comment (lib, "DirectXTex.lib")
+#pragma comment (lib, "DirectXTex_Release.lib") // Releaseƒrƒ‹ƒh(/MT)—p
 #endif
 
 #include "vector3.h"

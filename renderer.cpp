@@ -129,7 +129,7 @@ void Renderer::Init()
 	textureDesc.Height = swapChainDesc.BufferDesc.Height;
 	textureDesc.MipLevels = 1;
 	textureDesc.ArraySize = 1;
-	textureDesc.Format = DXGI_FORMAT_D16_UNORM;
+	textureDesc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT; // DREADBLADE: ステンシルシャドウのためステンシル付き
 	textureDesc.SampleDesc = swapChainDesc.SampleDesc;
 	textureDesc.Usage = D3D11_USAGE_DEFAULT;
 	textureDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
@@ -396,7 +396,7 @@ void Renderer::Begin()
 
 	float clearColor[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
 	m_DeviceContext->ClearRenderTargetView(m_SceneRenderTargetView, clearColor);
-	m_DeviceContext->ClearDepthStencilView(m_SceneDepthStencilView, D3D11_CLEAR_DEPTH, 1.0f, 0);
+	m_DeviceContext->ClearDepthStencilView(m_SceneDepthStencilView, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
 
 	D3D11_VIEWPORT sceneViewport{};
 	sceneViewport.Width = (FLOAT)m_RenderWidth;
@@ -537,7 +537,7 @@ void Renderer::SetInternalResolution(int resolutionIndex)
 	depthDesc.Height = height;
 	depthDesc.MipLevels = 1;
 	depthDesc.ArraySize = 1;
-	depthDesc.Format = DXGI_FORMAT_D16_UNORM;
+	depthDesc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT; // DREADBLADE: ステンシルシャドウのためステンシル付き
 	depthDesc.SampleDesc.Count = 1;
 	depthDesc.SampleDesc.Quality = 0;
 	depthDesc.Usage = D3D11_USAGE_DEFAULT;

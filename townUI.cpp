@@ -1,0 +1,1077 @@
+// townUI.cpp
+#include "main.h"
+#include "townUI.h"
+#include "manager.h"
+#include "Input.h"
+#include "hud.h"
+#include "camera.h"
+#include "Player.h"
+#include "progress.h"
+#include "gameFlow.h"
+#include "battle.h"
+#include "battleSound.h"
+#include "menuSound.h"
+#include "pauseMenu.h"
+#include "settingsScreen.h"
+#include "subtitle.h"
+#include "combat.h"
+#include <cstdio>
+#include <cstring>
+#include <cmath>
+
+using namespace Combat;
+
+char TownUI::s_Arrival[96] = {};
+
+namespace
+{
+	// ---- 会話の文 ----
+	const char* kMayor = "町長 オルド";
+	const char* kGuard = "門番 ライル";
+
+	const TownUI::Line kMayorPrologue[] =
+	{
+		{ kMayor, "目が覚めたか。門の前で倒れていたのを、見張りが運んできたのだ。" },
+		{ kMayor, "ここは「最後の町」。ルインに呑まれずに残った、ただ一つの町だ。" },
+		{ kMayor, "王国はもう無い。各地の守護者たちも、ルインに心を喰われた。" },
+		{ kMayor, "頼みがある。町外れの崩れた採掘場に「封印の核」の光が見えた。" },
+		{ kMayor, "核を取り戻せば、ルインの力は弱まるはずだ。……剣は使えるな？" },
+		{ kMayor, "わずかだが支度金だ。道具屋で回復薬を揃えてから、南の門へ行け。" },
+	};
+	const TownUI::Line kMayorStage1[] =
+	{
+		{ kMayor, "採掘場は南の門の先だ。坑道の奥に、核を守る番人がいるという。" },
+		{ kMayor, "無理はするな。危なくなったら、いつでも戻ってこい。" },
+	};
+	const TownUI::Line kMayorReport2[] =
+	{
+		{ kMayor, "核を取り戻したか！……町の灯りが、少し強くなった気がする。" },
+		{ kMayor, "次は古代遺跡の神殿だ。双刃の執行者が、二つ目の核を守っている。" },
+		{ kMayor, "武器屋のガルドが、炉に火を入れ直したそうだ。新しい剣を見ていけ。" },
+	};
+	const TownUI::Line kMayorStage2[] =
+	{
+		{ kMayor, "神殿の守り手は二本の刃を操る。正面から受け止めるな。" },
+	};
+	const TownUI::Line kMayorReport3[] =
+	{
+		{ kMayor, "二つ目の核……これで、封印の間への道が開いた。" },
+		{ kMayor, "遺跡の記録によれば、最後の核は「黒鉄の騎士」が持っている。" },
+		{ kMayor, "かつて王を守った騎士だ。今はルインの中心で、全てを拒んでいる。" },
+		{ kMayor, "……必ず戻ってこい。それだけだ。" },
+	};
+	const TownUI::Line kMayorFinal[] =
+	{
+		{ kMayor, "封印の間は南の門の先、遺跡のさらに奥だ。準備を怠るな。" },
+	};
+
+	const TownUI::Line kGuardWait[] = { { kGuard, "目が覚めたか。町長が会いたがってる。北の館だ。" } };
+	const TownUI::Line kGuardReport[] = { { kGuard, "先に町長へ報告してこい。北の館にいる。" } };
+	const TownUI::Line kGuardEnd[] = { { kGuard, "……静かになったな。ありがとう、剣士さん。" } };
+
+	// 町の人(talkId ごと、物語の段階ごと)
+	const char* kVillagerLines[3][4] =
+	{
+		{
+			"剣士さん、門の前で倒れてたんだよ。……もう、だいじょうぶ？",
+			"外にはね、黒いもやをまとった兵士がいるんだって。こわいね。",
+			"噴水の水がね、ちょっとだけきれいになったの！剣士さんのおかげ？",
+			"ぜったい、帰ってきてね。約束だよ。",
+		},
+		{
+			"王国が崩れた夜のことは、今も夢に見る。空が黒く裂けたんじゃ。",
+			"採掘場の坑夫たちは、ルインの瘴気で石の兵に変わってしもうた。",
+			"古代遺跡の神殿には、王家が封じた何かが眠っておると聞く。",
+			"封印の間……昔の騎士団が守っておった場所じゃ。黒鉄の騎士、か。",
+		},
+		{
+			"あなたが運ばれてきた時、剣だけは離さなかったのよ。",
+			"道具屋のミナの薬はよく効くわ。出かける前に寄っていきなさい。",
+			"ガルドさん、久しぶりに炉に火を入れたって張り切ってたわ。",
+			"町の灯りが、少しずつ戻ってきた。……あなたのおかげね。",
+		},
+	};
+
+	const char* kWeaponGreeting = "いらっしゃい。剣を見ていくかい。";
+	const char* kItemGreeting = "いらっしゃいませ。外に出るなら、薬は多めにね。";
+
+	// ---- 画面の配置 ----
+	const float kShopLeftX = 140.0f;
+	const float kShopTopY = 170.0f;
+	const float kShopLeftW = 760.0f;
+	const float kShopH = 700.0f;
+	const float kShopRightX = 940.0f;
+	const float kShopRightW = 840.0f;
+	const float kRowY0 = 320.0f;
+	const float kRowH = 78.0f;
+
+	float Smooth(float t) { t = Saturate(t); return t * t * (3.0f - 2.0f * t); }
+
+	// Shift_JIS の1文字目か(1文字ずつ表示する時、2バイト文字を途中で切らないように)
+	bool IsLead(unsigned char c) { return (c >= 0x81 && c <= 0x9F) || (c >= 0xE0 && c <= 0xFC); }
+
+	int CountChars(const char* s)
+	{
+		int n = 0;
+		for (const unsigned char* p = (const unsigned char*)s; *p; n++) p += (IsLead(*p) && p[1]) ? 2 : 1;
+		return n;
+	}
+
+	void CopyChars(char* dst, size_t dstSize, const char* src, int chars)
+	{
+		size_t i = 0;
+		const unsigned char* p = (const unsigned char*)src;
+		while (*p && chars > 0)
+		{
+			size_t len = (IsLead(*p) && p[1]) ? 2 : 1;
+			if (i + len >= dstSize) break;
+			for (size_t k = 0; k < len; k++) dst[i++] = (char)p[k];
+			p += len;
+			chars--;
+		}
+		dst[i] = '\0';
+	}
+
+	// 「。」の後ろで文を分ける(説明文を2行に折り返す)
+	int SplitSentences(const char* src, char out[][128], int maxLines)
+	{
+		int line = 0;
+		size_t i = 0;
+		out[0][0] = '\0';
+		const unsigned char* p = (const unsigned char*)src;
+		while (*p && line < maxLines)
+		{
+			size_t len = (IsLead(*p) && p[1]) ? 2 : 1;
+			if (i + len < 127)
+			{
+				for (size_t k = 0; k < len; k++) out[line][i++] = (char)p[k];
+				out[line][i] = '\0';
+			}
+			bool period = (len == 2 && p[0] == 0x81 && p[1] == 0x42); // 「。」
+			p += len;
+			if (period && *p && line + 1 < maxLines)
+			{
+				line++;
+				i = 0;
+				out[line][0] = '\0';
+			}
+		}
+		return line + 1;
+	}
+
+	void Panel(float x, float y, float w, float h, float a)
+	{
+		Hud::DrawFilledRect(x, y, w, h, 0.03f, 0.03f, 0.04f, 0.82f * a);
+		Hud::DrawLine(x, y, x + w, y, 2.0f, 0.55f, 0.42f, 0.26f, 0.9f * a);
+		Hud::DrawLine(x, y + h, x + w, y + h, 2.0f, 0.55f, 0.42f, 0.26f, 0.9f * a);
+		Hud::DrawLine(x, y, x, y + h, 1.0f, 0.35f, 0.28f, 0.20f, 0.6f * a);
+		Hud::DrawLine(x + w, y, x + w, y + h, 1.0f, 0.35f, 0.28f, 0.20f, 0.6f * a);
+	}
+
+	void PlaySoundOk() { BattleSound::PlayGlobal(BattleSe::Guard, 2.0f, 0.35f); }
+	void PlaySoundNg() { BattleSound::PlayGlobal(BattleSe::Guard, 0.6f, 0.35f); }
+}
+
+// ===========================================================================
+void TownUI::SetArrivalMessage(const char* text)
+{
+	if (!text) { s_Arrival[0] = '\0'; return; }
+	sprintf_s(s_Arrival, "%s", text);
+}
+
+void TownUI::Init()
+{
+	m_Layer = 10;
+	m_Mode = Mode::Free;
+	m_Time = 0.0f;
+	m_ModeTime = 0.0f;
+	m_NoticeTimer = 0.0f;
+	PauseMenu::SetBlocked(false);
+
+	// 初めて町に来た時: ナレーション
+	if (Progress::GetStory() == Progress::Prologue && !Progress::IsMayorHeard(Progress::Prologue))
+	{
+		Subtitle::Show("王国は、正体不明の力「ルイン」に呑まれた。", 3.2f);
+	}
+	else if (s_Arrival[0] != '\0')
+	{
+		ShowNotice(s_Arrival, 3.5f);
+		s_Arrival[0] = '\0';
+	}
+}
+
+TownMap* TownUI::Map() const
+{
+	return Manager::GetGameObject<TownMap>();
+}
+
+void TownUI::ShowNotice(const char* text, float duration)
+{
+	sprintf_s(m_Notice, "%s", text);
+	m_NoticeTimer = duration;
+}
+
+bool TownUI::ConfirmPressed() const
+{
+	return Input::GetKeyTrigger('E') || Input::GetKeyTrigger(VK_RETURN) || Input::GetKeyTrigger(VK_SPACE);
+}
+
+void TownUI::SetMode(Mode mode)
+{
+	if (m_Mode != Mode::Free && mode == Mode::Free) m_EscCooldown = 0.15f;
+	m_Mode = mode;
+	m_ModeTime = 0.0f;
+
+	Player* player = Manager::GetGameObject<Player>();
+	if (player) player->SetInputEnabled(mode == Mode::Free);
+	// 会話・店の間はマウスカーソルを出す(カメラは回さない)
+	Input::SetMouseCaptureEnabled(mode == Mode::Free);
+	PauseMenu::SetBlocked(mode != Mode::Free || m_EscCooldown > 0.0f);
+	m_LastMouseX = Input::GetMouseX();
+	m_LastMouseY = Input::GetMouseY();
+}
+
+// ---------------------------------------------------------------------------
+void TownUI::Update()
+{
+	const float dt = 1.0f / 60.0f;
+	m_Time += dt;
+	m_ModeTime += dt;
+	if (m_NoticeTimer > 0.0f) m_NoticeTimer -= dt;
+	if (m_EscCooldown > 0.0f)
+	{
+		m_EscCooldown -= dt;
+		PauseMenu::SetBlocked(m_EscCooldown > 0.0f || m_Mode != Mode::Free);
+	}
+	Subtitle::Update(dt);
+	Progress::UpdateTimers(dt);
+
+	// プロローグのナレーションの続き
+	if (Progress::GetStory() == Progress::Prologue && !Progress::IsMayorHeard(Progress::Prologue))
+	{
+		static const char* kNarration[] =
+		{
+			"王国は、正体不明の力「ルイン」に呑まれた。",
+			"逃げ延びた人々が身を寄せたのは、この最後の町だけ。",
+			"あなたは、町の門の前で倒れていたところを助けられた。",
+		};
+		int step = (int)(m_Time / 3.4f);
+		static int s_LastStep = -1;
+		if (m_Time < 0.05f) s_LastStep = 0;
+		if (step != s_LastStep && step < 3)
+		{
+			s_LastStep = step;
+			Subtitle::Show(kNarration[step], 3.2f);
+		}
+	}
+
+	if (Manager::IsChangingScene()) return;
+	SettingsScreen* settings = Manager::GetGameObject<SettingsScreen>();
+	PauseMenu* pause = Manager::GetGameObject<PauseMenu>();
+	if ((settings && settings->IsOpen()) || (pause && pause->IsOpen())) return;
+
+	switch (m_Mode)
+	{
+	case Mode::Free:   UpdateFree(); break;
+	case Mode::Talk:   UpdateTalk(); break;
+	case Mode::Shop:   UpdateShop(); break;
+	case Mode::Depart: UpdateDepart(); break;
+	}
+}
+
+void TownUI::UpdateFree()
+{
+	TownMap* map = Map();
+	Player* player = Manager::GetGameObject<Player>();
+	m_Focus = -1;
+	if (!map || !player) return;
+
+	// 一番近い「話しかけられる人」
+	Vector3 p = player->GetPosition();
+	float best = 1e9f;
+	std::vector<TownMap::Npc>& npcs = map->GetNpcs();
+	for (int i = 0; i < (int)npcs.size(); i++)
+	{
+		float dx = npcs[i].talkPoint.x - p.x;
+		float dz = npcs[i].talkPoint.z - p.z;
+		float d = sqrtf(dx * dx + dz * dz);
+		if (d < npcs[i].talkRadius && d < best)
+		{
+			best = d;
+			m_Focus = i;
+		}
+	}
+
+	if (m_Focus >= 0 && (Input::GetKeyTrigger('E') || Input::GetKeyTrigger(VK_RETURN)))
+	{
+		StartTalk(npcs[m_Focus]);
+	}
+}
+
+void TownUI::StartTalk(const TownMap::Npc& npc)
+{
+	MenuSound* menuSound = Manager::GetGameObject<MenuSound>();
+	if (menuSound) menuSound->PlayConfirm();
+
+	int story = Progress::GetStory();
+	switch (npc.role)
+	{
+	case TownMap::Role::Mayor:
+		if (story == Progress::Prologue) BeginLines(kMayorPrologue, 6, After::MayorPrologue);
+		else if (story == Progress::ToStage1) BeginLines(kMayorStage1, 2, After::None);
+		else if (story == Progress::ToStage2)
+		{
+			if (!Progress::IsMayorHeard(story)) BeginLines(kMayorReport2, 3, After::MayorReport);
+			else BeginLines(kMayorStage2, 1, After::None);
+		}
+		else if (story == Progress::ToFinal)
+		{
+			if (!Progress::IsMayorHeard(story)) BeginLines(kMayorReport3, 4, After::MayorReport);
+			else BeginLines(kMayorFinal, 1, After::None);
+		}
+		else BeginLines(kMayorFinal, 1, After::None);
+		break;
+	case TownMap::Role::WeaponShop:
+		OpenShop(0);
+		break;
+	case TownMap::Role::ItemShop:
+		OpenShop(1);
+		break;
+	case TownMap::Role::Guard:
+		if (story >= Progress::Ending) BeginLines(kGuardEnd, 1, After::None);
+		else if (story == Progress::Prologue) BeginLines(kGuardWait, 1, After::None);
+		else if (!Progress::CanDepart()) BeginLines(kGuardReport, 1, After::None);
+		else
+		{
+			m_DepartSel = 0;
+			SetMode(Mode::Depart);
+		}
+		break;
+	case TownMap::Role::Villager:
+	{
+		static Line line;
+		int id = (npc.talkId >= 0 && npc.talkId < 3) ? npc.talkId : 0;
+		int stage = story;
+		if (stage > 3) stage = 3;
+		line.speaker = npc.name;
+		line.text = kVillagerLines[id][stage];
+		BeginLines(&line, 1, After::None);
+		break;
+	}
+	}
+}
+
+void TownUI::BeginLines(const Line* lines, int count, After after)
+{
+	m_Lines.assign(lines, lines + count);
+	m_LineIndex = 0;
+	m_TypeTime = 0.0f;
+	m_After = after;
+	SetMode(Mode::Talk);
+}
+
+void TownUI::UpdateTalk()
+{
+	const float dt = 1.0f / 60.0f;
+	m_TypeTime += dt;
+	if (m_LineIndex >= (int)m_Lines.size())
+	{
+		FinishTalk();
+		return;
+	}
+	if (m_ModeTime < 0.1f) return; // 話しかけたキーで1行目を飛ばさない
+
+	const float kCharsPerSec = 32.0f;
+	int total = CountChars(m_Lines[m_LineIndex].text);
+	bool typing = m_TypeTime * kCharsPerSec < (float)total;
+
+	bool next = ConfirmPressed() || Input::GetMouseLeftTrigger();
+	if (Input::GetKeyTrigger(VK_ESCAPE))
+	{
+		// Esc: 会話を最後まで飛ばす(報酬などの処理は行う)
+		m_LineIndex = (int)m_Lines.size();
+		FinishTalk();
+		return;
+	}
+	if (!next) return;
+
+	if (typing)
+	{
+		m_TypeTime = (float)total / kCharsPerSec + 0.01f; // 1回目: 全文を出す
+		return;
+	}
+	m_LineIndex++;
+	m_TypeTime = 0.0f;
+	MenuSound* menuSound = Manager::GetGameObject<MenuSound>();
+	if (menuSound) menuSound->PlayMove();
+	if (m_LineIndex >= (int)m_Lines.size()) FinishTalk();
+}
+
+void TownUI::FinishTalk()
+{
+	After after = m_After;
+	m_After = After::None;
+	m_Lines.clear();
+	SetMode(Mode::Free);
+
+	int story = Progress::GetStory();
+	switch (after)
+	{
+	case After::MayorPrologue:
+		// 依頼を受けた: 支度金と回復薬。南の門から出られるようになる
+		if (!Progress::IsMayorHeard(Progress::Prologue))
+		{
+			Progress::MarkMayorHeard(Progress::Prologue);
+			Progress::SetStory(Progress::ToStage1);
+			Progress::MarkMayorHeard(Progress::ToStage1);
+			Progress::AddRunes(50);
+			Progress::AddItem(Progress::Potion, 1);
+			Subtitle::Clear();
+			ShowNotice("支度金 50ルーン と 回復薬 を受け取った", 3.0f);
+			PlaySoundOk();
+		}
+		break;
+	case After::MayorReport:
+		Progress::MarkMayorHeard(story);
+		if (story == Progress::ToStage2) ShowNotice("武器屋に「大剣」、道具屋に「上級回復薬」が入荷した", 3.2f);
+		else ShowNotice("封印の間への道が開いた", 3.0f);
+		PlaySoundOk();
+		break;
+	default:
+		break;
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 店
+// ---------------------------------------------------------------------------
+void TownUI::OpenShop(int type)
+{
+	m_ShopType = type;
+	m_ShopSel = 0;
+	m_Confirm = 0;
+	m_ConfirmSel = 0;
+	m_ShopMessage = (type == 0) ? kWeaponGreeting : kItemGreeting;
+	SetMode(Mode::Shop);
+}
+
+int TownUI::ShopRowCount() const
+{
+	// 商品 + 「店を出る」
+	return ((m_ShopType == 0) ? (int)Progress::WeaponCount : (int)Progress::ItemCount) + 1;
+}
+
+bool TownUI::ShopRowLocked(int row) const
+{
+	// 大剣・上級回復薬は採掘場の核を取り戻してから(段階的に解放)
+	bool early = Progress::GetStory() < Progress::ToStage2;
+	if (m_ShopType == 0) return row == Progress::Greatsword && early && !Progress::IsOwned(Progress::Greatsword);
+	return row == Progress::HiPotion && early;
+}
+
+void TownUI::ShopSelect()
+{
+	int exitRow = ShopRowCount() - 1;
+	if (m_ShopSel == exitRow)
+	{
+		SetMode(Mode::Free);
+		return;
+	}
+	if (ShopRowLocked(m_ShopSel))
+	{
+		m_ShopMessage = (m_ShopType == 0) ? "そいつはまだ打てていない。もう少し待ってくれ。" : "ごめんなさい、まだ材料が手に入らないの。";
+		PlaySoundNg();
+		return;
+	}
+
+	if (m_ShopType == 0)
+	{
+		int w = m_ShopSel;
+		const Progress::WeaponInfo& info = Progress::GetWeaponInfo(w);
+		if (Progress::IsOwned(w))
+		{
+			if (Progress::GetEquipped() == w)
+			{
+				m_ShopMessage = "それは今、腰に下げてるやつだな。";
+				PlaySoundNg();
+			}
+			else
+			{
+				m_Confirm = 2;
+				m_ConfirmSel = 0;
+			}
+			return;
+		}
+		if (Progress::GetRunes() < info.price)
+		{
+			m_ShopMessage = "ルーンが足りないな。外で稼いでから来な。";
+			PlaySoundNg();
+			return;
+		}
+		m_Confirm = 1;
+		m_ConfirmSel = 0;
+	}
+	else
+	{
+		int item = m_ShopSel;
+		const Progress::ItemInfo& info = Progress::GetItemInfo(item);
+		if (Progress::GetItemCount(item) >= Progress::kMaxItems)
+		{
+			m_ShopMessage = "それ以上は持てないわ。";
+			PlaySoundNg();
+			return;
+		}
+		if (Progress::GetRunes() < info.price)
+		{
+			m_ShopMessage = "ルーンが足りないみたい。";
+			PlaySoundNg();
+			return;
+		}
+		m_Confirm = 1;
+		m_ConfirmSel = 0;
+	}
+}
+
+void TownUI::UpdateShop()
+{
+	MenuSound* menuSound = Manager::GetGameObject<MenuSound>();
+	if (m_ModeTime < 0.1f) return;
+
+	int mx = Input::GetMouseX();
+	int my = Input::GetMouseY();
+	bool mouseMoved = (abs(mx - m_LastMouseX) > 2 || abs(my - m_LastMouseY) > 2);
+	m_LastMouseX = mx;
+	m_LastMouseY = my;
+	bool click = Input::GetMouseLeftTrigger();
+
+	// ---- 確認(はい/いいえ) ----
+	if (m_Confirm != 0)
+	{
+		const float bx = SCREEN_WIDTH * 0.5f - 360.0f, by = 470.0f;
+		for (int i = 0; i < 2; i++)
+		{
+			float x = bx + 120.0f + i * 300.0f;
+			bool over = mx >= x - 20 && mx <= x + 220 && my >= by + 110 && my <= by + 170;
+			if (over && (mouseMoved || click) && m_ConfirmSel != i) { m_ConfirmSel = i; if (menuSound) menuSound->PlayMove(); }
+		}
+		if (Input::GetKeyTrigger('A') || Input::GetKeyTrigger(VK_LEFT) || Input::GetKeyTrigger('D') || Input::GetKeyTrigger(VK_RIGHT)
+			|| Input::GetKeyTrigger('W') || Input::GetKeyTrigger('S') || Input::GetKeyTrigger(VK_UP) || Input::GetKeyTrigger(VK_DOWN))
+		{
+			m_ConfirmSel = 1 - m_ConfirmSel;
+			if (menuSound) menuSound->PlayMove();
+		}
+		if (Input::GetKeyTrigger(VK_ESCAPE) || Input::GetKeyTrigger(VK_BACK))
+		{
+			m_Confirm = 0;
+			return;
+		}
+		bool clickedButton = false;
+		if (click)
+		{
+			for (int i = 0; i < 2; i++)
+			{
+				float x = bx + 120.0f + i * 300.0f;
+				if (mx >= x - 20 && mx <= x + 220 && my >= by + 110 && my <= by + 170) clickedButton = true;
+			}
+		}
+		if (!(ConfirmPressed() || clickedButton)) return;
+
+		int kind = m_Confirm;
+		m_Confirm = 0;
+		if (m_ConfirmSel != 0)
+		{
+			if (kind == 3) m_ShopMessage = "気が向いたら、いつでも持ち替えな。";
+			return; // いいえ / あとで
+		}
+		if (m_ShopType == 0)
+		{
+			int w = m_ShopSel;
+			if (kind == 1)
+			{
+				// 購入: 残高確認 → 減算 → 付与 の順(足りなければ何も起きない)
+				if (Progress::SpendRunes(Progress::GetWeaponInfo(w).price))
+				{
+					Progress::GiveWeapon(w);
+					PlaySoundOk();
+					m_ShopMessage = "まいど！ いい刃だろう。";
+					m_Confirm = 3; // そのまま装備するか
+					m_ConfirmSel = 0;
+				}
+				else
+				{
+					m_ShopMessage = "ルーンが足りないな。";
+					PlaySoundNg();
+				}
+			}
+			else
+			{
+				Progress::Equip(w);
+				PlaySoundOk();
+				char buf[96];
+				sprintf_s(buf, "%s を装備した", Progress::GetWeaponInfo(w).name);
+				ShowNotice(buf, 1.8f);
+				m_ShopMessage = "よく似合ってる。振り回して壁を壊すなよ。";
+			}
+		}
+		else
+		{
+			int item = m_ShopSel;
+			if (Progress::SpendRunes(Progress::GetItemInfo(item).price))
+			{
+				Progress::AddItem(item, 1);
+				PlaySoundOk();
+				m_ShopMessage = "ありがとう！ 気をつけてね。";
+			}
+			else
+			{
+				m_ShopMessage = "ルーンが足りないみたい。";
+				PlaySoundNg();
+			}
+		}
+		return;
+	}
+
+	// ---- 一覧 ----
+	int count = ShopRowCount();
+	for (int i = 0; i < count; i++)
+	{
+		float y = kRowY0 + kRowH * i;
+		bool over = mx >= kShopLeftX && mx <= kShopLeftX + kShopLeftW && my >= y - 8 && my <= y + kRowH - 14;
+		if (over && mouseMoved && m_ShopSel != i) { m_ShopSel = i; if (menuSound) menuSound->PlayMove(); }
+		if (over && click)
+		{
+			m_ShopSel = i;
+			if (menuSound) menuSound->PlayConfirm();
+			ShopSelect();
+			return;
+		}
+	}
+	if (Input::GetKeyTrigger('W') || Input::GetKeyTrigger(VK_UP))
+	{
+		m_ShopSel = (m_ShopSel + count - 1) % count;
+		if (menuSound) menuSound->PlayMove();
+	}
+	if (Input::GetKeyTrigger('S') || Input::GetKeyTrigger(VK_DOWN))
+	{
+		m_ShopSel = (m_ShopSel + 1) % count;
+		if (menuSound) menuSound->PlayMove();
+	}
+	if (Input::GetKeyTrigger(VK_ESCAPE) || Input::GetKeyTrigger('Q') || Input::GetKeyTrigger(VK_BACK))
+	{
+		SetMode(Mode::Free);
+		return;
+	}
+	if (ConfirmPressed())
+	{
+		if (menuSound) menuSound->PlayConfirm();
+		ShopSelect();
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 出発の確認
+// ---------------------------------------------------------------------------
+void TownUI::UpdateDepart()
+{
+	MenuSound* menuSound = Manager::GetGameObject<MenuSound>();
+	if (m_ModeTime < 0.1f) return;
+	int mx = Input::GetMouseX();
+	int my = Input::GetMouseY();
+	const float bx = SCREEN_WIDTH * 0.5f - 360.0f, by = 420.0f;
+	int hover = -1;
+	for (int i = 0; i < 2; i++)
+	{
+		float x = bx + 120.0f + i * 300.0f;
+		if (mx >= x - 20 && mx <= x + 220 && my >= by + 150 && my <= by + 210) hover = i;
+	}
+	bool mouseMoved = (abs(mx - m_LastMouseX) > 2 || abs(my - m_LastMouseY) > 2);
+	m_LastMouseX = mx;
+	m_LastMouseY = my;
+	if (hover >= 0 && mouseMoved && hover != m_DepartSel) { m_DepartSel = hover; if (menuSound) menuSound->PlayMove(); }
+
+	if (Input::GetKeyTrigger('A') || Input::GetKeyTrigger('D') || Input::GetKeyTrigger(VK_LEFT) || Input::GetKeyTrigger(VK_RIGHT)
+		|| Input::GetKeyTrigger('W') || Input::GetKeyTrigger('S') || Input::GetKeyTrigger(VK_UP) || Input::GetKeyTrigger(VK_DOWN))
+	{
+		m_DepartSel = 1 - m_DepartSel;
+		if (menuSound) menuSound->PlayMove();
+	}
+	if (Input::GetKeyTrigger(VK_ESCAPE) || Input::GetKeyTrigger(VK_BACK))
+	{
+		SetMode(Mode::Free);
+		return;
+	}
+	bool clicked = Input::GetMouseLeftTrigger() && hover >= 0;
+	if (clicked) m_DepartSel = hover;
+	if (!(ConfirmPressed() || clicked)) return;
+
+	if (menuSound) menuSound->PlayConfirm();
+	if (m_DepartSel == 0)
+	{
+		// 出発: 戦闘シーンへ(GameFlowの今のステージ)
+		PauseMenu::SetBlocked(false);
+		BattleSound::PlayGlobal(BattleSe::Impact, 0.8f, 0.6f);
+		Manager::ChangeScene<Battle>(0.9f);
+	}
+	else
+	{
+		SetMode(Mode::Free);
+	}
+}
+
+// ===========================================================================
+// 描画
+// ===========================================================================
+void TownUI::DrawHud()
+{
+	// 左上: 現在の目的
+	float a = Smooth((m_Time - 0.5f) / 0.8f);
+	if (Progress::GetStory() == Progress::Prologue && !Progress::IsMayorHeard(Progress::Prologue)) a *= Smooth((m_Time - 10.0f) / 0.8f);
+	if (a > 0.0f)
+	{
+		Panel(40.0f, 40.0f, 720.0f, 96.0f, a);
+		Hud::DrawTextColor("目的", 64.0f, 52.0f, 22.0f, 0, 0.85f, 0.55f, 0.30f, a, 2);
+		Hud::DrawTextColor(Progress::GetObjective(), 64.0f, 84.0f, 30.0f, 0, 0.95f, 0.92f, 0.86f, a, 2);
+	}
+
+	// 右上: ルーン・持ち物・装備
+	{
+		const float x = SCREEN_WIDTH - 460.0f;
+		Panel(x, 40.0f, 420.0f, 150.0f, 1.0f);
+		char buf[64];
+		// ルーンの結晶の印
+		float ix = x + 34.0f, iy = 74.0f;
+		float xs[4] = { ix, ix + 11.0f, ix, ix - 11.0f };
+		float ys[4] = { iy - 16.0f, iy, iy + 16.0f, iy };
+		Hud::DrawFilledPolygon(xs, ys, 4, 0.45f, 0.75f, 1.0f, 1.0f);
+		sprintf_s(buf, "%d ルーン", Progress::GetRunes());
+		Hud::DrawTextColor(buf, x + 60.0f, 56.0f, 34.0f, 0, 0.92f, 0.95f, 1.0f, 1.0f, 2);
+		if (Progress::GetGainTimer() > 0.0f)
+		{
+			float ga = Saturate(Progress::GetGainTimer() / 0.4f);
+			sprintf_s(buf, "+%d", Progress::GetLastGain());
+			Hud::DrawTextColor(buf, x + 330.0f, 60.0f - (1.4f - Progress::GetGainTimer()) * 12.0f, 28.0f, 0, 0.55f, 0.85f, 1.0f, ga, 2);
+		}
+		sprintf_s(buf, "回復薬 %d　上級回復薬 %d", Progress::GetItemCount(Progress::Potion), Progress::GetItemCount(Progress::HiPotion));
+		Hud::DrawTextColor(buf, x + 26.0f, 108.0f, 24.0f, 0, 0.85f, 0.82f, 0.78f, 1.0f, 2);
+		sprintf_s(buf, "装備　%s", Progress::GetEquippedInfo().name);
+		Hud::DrawTextColor(buf, x + 26.0f, 144.0f, 24.0f, 0, 0.85f, 0.82f, 0.78f, 1.0f, 2);
+	}
+
+	// 右下: 操作
+	if (m_Mode == Mode::Free)
+	{
+		Hud::DrawTextColor("WASD 移動　マウス 視点　E 話す　Space 回避　ESC ポーズ", SCREEN_WIDTH - 40.0f, SCREEN_HEIGHT - 52.0f, 22.0f, 2,
+			0.80f, 0.78f, 0.74f, 0.55f, 0);
+	}
+}
+
+void TownUI::DrawLabels()
+{
+	TownMap* map = Map();
+	Camera* camera = Manager::GetGameObject<Camera>();
+	Player* player = Manager::GetGameObject<Player>();
+	if (!map || !camera || !player) return;
+	Vector3 p = player->GetPosition();
+	for (const TownMap::Label& l : map->GetLabels())
+	{
+		float dx = l.position.x - p.x, dz = l.position.z - p.z;
+		float d = sqrtf(dx * dx + dz * dz);
+		float a = 1.0f - Smooth((d - 10.0f) / 8.0f);
+		if (a <= 0.0f) continue;
+		float sx, sy;
+		if (!camera->WorldToScreen(l.position, sx, sy)) continue;
+		float w = Hud::MeasureText(l.text, 30.0f, 2);
+		Hud::DrawFilledRect(sx - w * 0.5f - 18.0f, sy - 6.0f, w + 36.0f, 46.0f, 0.05f, 0.04f, 0.03f, 0.65f * a);
+		Hud::DrawLine(sx - w * 0.5f - 18.0f, sy + 40.0f, sx + w * 0.5f + 18.0f, sy + 40.0f, 2.0f, 0.70f, 0.50f, 0.25f, 0.8f * a);
+		Hud::DrawTextColor(l.text, sx, sy, 30.0f, 1, 0.98f, 0.92f, 0.80f, a, 2);
+	}
+}
+
+void TownUI::DrawPrompt()
+{
+	if (m_Mode != Mode::Free || m_Focus < 0) return;
+	TownMap* map = Map();
+	Camera* camera = Manager::GetGameObject<Camera>();
+	if (!map || !camera) return;
+	const TownMap::Npc& n = map->GetNpcs()[m_Focus];
+	float sx, sy;
+	if (!camera->WorldToScreen(n.position + Vector3(0.0f, 2.35f * n.scale + 0.25f, 0.0f), sx, sy)) return;
+
+	const char* verb = "話す";
+	if (n.role == TownMap::Role::WeaponShop) verb = "武器を見る";
+	else if (n.role == TownMap::Role::ItemShop) verb = "道具を見る";
+	else if (n.role == TownMap::Role::Guard && Progress::CanDepart()) verb = "出発する";
+
+	char buf[64];
+	sprintf_s(buf, "E　%s", verb);
+	float pulse = 0.85f + 0.15f * sinf(m_Time * 5.0f);
+	float w = Hud::MeasureText(buf, 28.0f, 2);
+	Hud::DrawFilledRect(sx - w * 0.5f - 16.0f, sy - 46.0f, w + 32.0f, 42.0f, 0.0f, 0.0f, 0.0f, 0.7f);
+	Hud::DrawTextColor(buf, sx, sy - 42.0f, 28.0f, 1, 1.0f, 0.92f * pulse, 0.75f * pulse, 1.0f, 2);
+	Hud::DrawTextColor(n.name, sx, sy - 80.0f, 22.0f, 1, 0.85f, 0.80f, 0.72f, 0.85f, 2);
+}
+
+void TownUI::DrawTalk()
+{
+	if (m_Mode != Mode::Talk || m_LineIndex >= (int)m_Lines.size()) return;
+	const Line& line = m_Lines[m_LineIndex];
+	float a = Smooth(m_ModeTime / 0.15f);
+
+	const float x = 260.0f, y = SCREEN_HEIGHT - 300.0f, w = SCREEN_WIDTH - 520.0f, h = 210.0f;
+	Panel(x, y, w, h, a);
+	// 名前の札
+	if (line.speaker)
+	{
+		float nw = Hud::MeasureText(line.speaker, 28.0f, 2);
+		Hud::DrawFilledRect(x + 30.0f, y - 26.0f, nw + 40.0f, 46.0f, 0.30f, 0.08f, 0.06f, 0.95f * a);
+		Hud::DrawTextColor(line.speaker, x + 50.0f, y - 20.0f, 28.0f, 0, 1.0f, 0.92f, 0.82f, a, 2);
+	}
+	// 1文字ずつ表示
+	char buf[256];
+	int shown = (int)(m_TypeTime * 32.0f);
+	CopyChars(buf, sizeof(buf), line.text, shown);
+	Hud::DrawTextColor(buf, x + 50.0f, y + 56.0f, 36.0f, 0, 0.96f, 0.94f, 0.90f, a, 2);
+
+	// 次へのしるし
+	if (shown >= CountChars(line.text))
+	{
+		float bob = sinf(m_Time * 6.0f) * 4.0f;
+		float bx = x + w - 56.0f, byy = y + h - 46.0f + bob;
+		float xs[3] = { bx - 12.0f, bx + 12.0f, bx };
+		float ys[3] = { byy, byy, byy + 14.0f };
+		Hud::DrawFilledPolygon(xs, ys, 3, 0.95f, 0.75f, 0.45f, a);
+	}
+	char page[16];
+	sprintf_s(page, "%d / %d", m_LineIndex + 1, (int)m_Lines.size());
+	Hud::DrawTextColor(page, x + w - 160.0f, y + h - 44.0f, 20.0f, 0, 0.6f, 0.58f, 0.55f, 0.8f * a, 0);
+}
+
+void TownUI::DrawShop()
+{
+	if (m_Mode != Mode::Shop) return;
+	float a = Smooth(m_ModeTime / 0.2f);
+	Hud::DrawFullScreenTint(0.0f, 0.0f, 0.0f, 0.45f * a);
+
+	// ---- 左: 商品一覧 ----
+	Panel(kShopLeftX, kShopTopY, kShopLeftW, kShopH, a);
+	const char* title = (m_ShopType == 0) ? "武器屋" : "道具屋";
+	const char* keeper = (m_ShopType == 0) ? "店主 ガルド" : "店主 ミナ";
+	Hud::DrawTextColor(title, kShopLeftX + 40.0f, kShopTopY + 28.0f, 48.0f, 0, 1.0f, 0.90f, 0.75f, a, 2);
+	Hud::DrawTextColor(keeper, kShopLeftX + 260.0f, kShopTopY + 50.0f, 24.0f, 0, 0.75f, 0.70f, 0.62f, a, 2);
+	Hud::DrawLine(kShopLeftX + 30.0f, kShopTopY + 118.0f, kShopLeftX + kShopLeftW - 30.0f, kShopTopY + 118.0f, 1.0f, 0.55f, 0.42f, 0.26f, 0.7f * a);
+
+	int count = ShopRowCount();
+	for (int i = 0; i < count; i++)
+	{
+		float y = kRowY0 + kRowH * i;
+		bool sel = (i == m_ShopSel);
+		bool exitRow = (i == count - 1);
+		bool locked = !exitRow && ShopRowLocked(i);
+		const char* name = "店を出る";
+		int price = 0;
+		const char* tag = nullptr;
+		bool affordable = true;
+		if (!exitRow)
+		{
+			if (m_ShopType == 0)
+			{
+				const Progress::WeaponInfo& w = Progress::GetWeaponInfo(i);
+				name = locked ? "？？？" : w.name;
+				price = w.price;
+				if (Progress::GetEquipped() == i) tag = "装備中";
+				else if (Progress::IsOwned(i)) tag = "所持";
+				else if (locked) tag = "入荷待ち";
+				affordable = Progress::IsOwned(i) || Progress::GetRunes() >= price;
+			}
+			else
+			{
+				const Progress::ItemInfo& it = Progress::GetItemInfo(i);
+				name = locked ? "？？？" : it.name;
+				price = it.price;
+				if (locked) tag = "入荷待ち";
+				affordable = Progress::GetRunes() >= price;
+			}
+		}
+
+		if (sel) Hud::DrawFilledRect(kShopLeftX + 24.0f, y - 8.0f, kShopLeftW - 48.0f, kRowH - 14.0f, 0.32f, 0.09f, 0.06f, 0.85f * a);
+		if (sel) Hud::DrawFilledRect(kShopLeftX + 24.0f, y - 8.0f, 4.0f, kRowH - 14.0f, 0.95f, 0.45f, 0.20f, a);
+		float dim = (locked || !affordable) ? 0.45f : 1.0f;
+		Hud::DrawTextColor(name, kShopLeftX + 56.0f, y + 6.0f, 34.0f, 0, 0.96f * dim, 0.92f * dim, 0.86f * dim, a, 2);
+		if (!exitRow && !locked && !(m_ShopType == 0 && Progress::IsOwned(i)))
+		{
+			char buf[32];
+			sprintf_s(buf, "%d ルーン", price);
+			if (affordable) Hud::DrawTextColor(buf, kShopLeftX + kShopLeftW - 56.0f, y + 10.0f, 28.0f, 2, 0.70f, 0.88f, 1.0f, a, 2);
+			else Hud::DrawTextColor(buf, kShopLeftX + kShopLeftW - 56.0f, y + 10.0f, 28.0f, 2, 0.85f, 0.40f, 0.35f, a, 2);
+		}
+		if (tag) Hud::DrawTextColor(tag, kShopLeftX + 330.0f, y + 14.0f, 22.0f, 0, 0.95f, 0.75f, 0.40f, 0.9f * a, 2);
+		if (!exitRow && m_ShopType == 1 && !locked)
+		{
+			char buf[32];
+			sprintf_s(buf, "所持 %d", Progress::GetItemCount(i));
+			Hud::DrawTextColor(buf, kShopLeftX + 330.0f, y + 14.0f, 22.0f, 0, 0.75f, 0.72f, 0.68f, 0.9f * a, 2);
+		}
+	}
+
+	// 所持ルーン
+	{
+		char buf[48];
+		sprintf_s(buf, "所持　%d ルーン", Progress::GetRunes());
+		Hud::DrawTextColor(buf, kShopLeftX + 40.0f, kShopTopY + kShopH - 70.0f, 32.0f, 0, 0.75f, 0.90f, 1.0f, a, 2);
+	}
+
+	// ---- 右: 説明 ----
+	Panel(kShopRightX, kShopTopY, kShopRightW, kShopH, a);
+	bool exitSel = (m_ShopSel == count - 1);
+	if (!exitSel)
+	{
+		bool locked = ShopRowLocked(m_ShopSel);
+		const char* name;
+		const char* desc;
+		if (m_ShopType == 0)
+		{
+			const Progress::WeaponInfo& w = Progress::GetWeaponInfo(m_ShopSel);
+			name = locked ? "？？？" : w.name;
+			desc = locked ? "まだ店に並んでいない。物語を進めると入荷する。" : w.desc;
+		}
+		else
+		{
+			const Progress::ItemInfo& it = Progress::GetItemInfo(m_ShopSel);
+			name = locked ? "？？？" : it.name;
+			desc = locked ? "まだ店に並んでいない。物語を進めると入荷する。" : it.desc;
+		}
+		Hud::DrawTextColor(name, kShopRightX + 44.0f, kShopTopY + 34.0f, 52.0f, 0, 1.0f, 0.94f, 0.84f, a, 2);
+		char lines[3][128];
+		int n = SplitSentences(desc, lines, 3);
+		for (int i = 0; i < n; i++) Hud::DrawTextColor(lines[i], kShopRightX + 44.0f, kShopTopY + 130.0f + i * 42.0f, 28.0f, 0, 0.86f, 0.83f, 0.78f, a, 2);
+
+		float sy = kShopTopY + 290.0f;
+		if (!locked && m_ShopType == 0)
+		{
+			// 性能: 攻撃力と速さ(装備中の武器と比べる)
+			const Progress::WeaponInfo& w = Progress::GetWeaponInfo(m_ShopSel);
+			const Progress::WeaponInfo& cur = Progress::GetEquippedInfo();
+			char buf[64];
+			Hud::DrawTextColor("攻撃力", kShopRightX + 44.0f, sy, 28.0f, 0, 0.80f, 0.76f, 0.70f, a, 2);
+			Hud::DrawFilledRect(kShopRightX + 190.0f, sy + 12.0f, 400.0f, 14.0f, 0.12f, 0.12f, 0.14f, 0.9f * a);
+			Hud::DrawFilledRect(kShopRightX + 190.0f, sy + 12.0f, 400.0f * (w.attack / 120.0f), 14.0f, 0.95f, 0.55f, 0.25f, a);
+			sprintf_s(buf, "%d", w.attack);
+			Hud::DrawTextColor(buf, kShopRightX + 610.0f, sy, 28.0f, 0, 1.0f, 0.95f, 0.88f, a, 2);
+			if (Progress::GetEquipped() != m_ShopSel)
+			{
+				int diff = w.attack - cur.attack;
+				sprintf_s(buf, "(%s%d)", diff >= 0 ? "+" : "", diff);
+				if (diff >= 0) Hud::DrawTextColor(buf, kShopRightX + 680.0f, sy, 26.0f, 0, 0.55f, 0.95f, 0.55f, a, 2);
+				else Hud::DrawTextColor(buf, kShopRightX + 680.0f, sy, 26.0f, 0, 0.95f, 0.50f, 0.45f, a, 2);
+			}
+			Hud::DrawTextColor("速さ", kShopRightX + 44.0f, sy + 56.0f, 28.0f, 0, 0.80f, 0.76f, 0.70f, a, 2);
+			Hud::DrawFilledRect(kShopRightX + 190.0f, sy + 68.0f, 400.0f, 14.0f, 0.12f, 0.12f, 0.14f, 0.9f * a);
+			Hud::DrawFilledRect(kShopRightX + 190.0f, sy + 68.0f, 400.0f * (w.speed / 1.5f), 14.0f, 0.45f, 0.75f, 1.0f, a);
+			Hud::DrawTextColor(w.speedText, kShopRightX + 610.0f, sy + 56.0f, 28.0f, 0, 1.0f, 0.95f, 0.88f, a, 2);
+		}
+		else if (!locked)
+		{
+			char buf[48];
+			sprintf_s(buf, "所持数　%d / %d", Progress::GetItemCount(m_ShopSel), Progress::kMaxItems);
+			Hud::DrawTextColor(buf, kShopRightX + 44.0f, sy, 30.0f, 0, 0.90f, 0.88f, 0.82f, a, 2);
+		}
+	}
+
+	// 店主のひとこと
+	if (m_ShopMessage)
+	{
+		float my = kShopTopY + kShopH - 150.0f;
+		Hud::DrawLine(kShopRightX + 30.0f, my - 20.0f, kShopRightX + kShopRightW - 30.0f, my - 20.0f, 1.0f, 0.55f, 0.42f, 0.26f, 0.6f * a);
+		Hud::DrawTextColor((m_ShopType == 0) ? "ガルド" : "ミナ", kShopRightX + 44.0f, my, 22.0f, 0, 0.95f, 0.60f, 0.35f, a, 2);
+		Hud::DrawTextColor(m_ShopMessage, kShopRightX + 44.0f, my + 36.0f, 30.0f, 0, 0.95f, 0.92f, 0.86f, a, 2);
+	}
+
+	Hud::DrawTextColor("W/S・マウス 選ぶ　　Enter・E・クリック 決定　　Esc 店を出る", SCREEN_WIDTH * 0.5f, SCREEN_HEIGHT - 120.0f, 22.0f, 1,
+		0.80f, 0.78f, 0.74f, 0.6f * a, 0);
+
+	// ---- 確認 ----
+	if (m_Confirm != 0)
+	{
+		const float bx = SCREEN_WIDTH * 0.5f - 360.0f, by = 470.0f;
+		Hud::DrawFullScreenTint(0.0f, 0.0f, 0.0f, 0.35f);
+		Panel(bx, by - 30.0f, 720.0f, 230.0f, 1.0f);
+		char q[128];
+		const char* yes = "はい";
+		const char* no = "いいえ";
+		if (m_ShopType == 0)
+		{
+			const Progress::WeaponInfo& w = Progress::GetWeaponInfo(m_ShopSel);
+			if (m_Confirm == 1) sprintf_s(q, "%s を %d ルーンで買いますか？", w.name, w.price);
+			else { sprintf_s(q, "%s を装備しますか？", w.name); yes = "装備する"; no = (m_Confirm == 3) ? "あとで" : "やめる"; }
+		}
+		else
+		{
+			const Progress::ItemInfo& it = Progress::GetItemInfo(m_ShopSel);
+			sprintf_s(q, "%s を %d ルーンで買いますか？", it.name, it.price);
+		}
+		Hud::DrawTextColor(q, SCREEN_WIDTH * 0.5f, by + 10.0f, 34.0f, 1, 1.0f, 0.95f, 0.88f, 1.0f, 2);
+		const char* opts[2] = { yes, no };
+		for (int i = 0; i < 2; i++)
+		{
+			float x = bx + 120.0f + i * 300.0f;
+			bool sel = (i == m_ConfirmSel);
+			if (sel) Hud::DrawFilledRect(x - 20.0f, by + 110.0f, 240.0f, 60.0f, 0.32f, 0.09f, 0.06f, 0.9f);
+			Hud::DrawTextColor(opts[i], x + 100.0f, by + 118.0f, 34.0f, 1, sel ? 1.0f : 0.65f, sel ? 0.94f : 0.62f, sel ? 0.86f : 0.60f, 1.0f, 2);
+		}
+	}
+}
+
+void TownUI::DrawDepart()
+{
+	if (m_Mode != Mode::Depart) return;
+	float a = Smooth(m_ModeTime / 0.2f);
+	const float bx = SCREEN_WIDTH * 0.5f - 360.0f, by = 420.0f;
+	Hud::DrawFullScreenTint(0.0f, 0.0f, 0.0f, 0.4f * a);
+	Panel(bx, by - 40.0f, 720.0f, 290.0f, a);
+
+	int stage = GameFlow::GetStage();
+	char buf[128];
+	sprintf_s(buf, "%s　%s", GameFlow::GetAreaLabel(stage), GameFlow::GetAreaName(stage));
+	Hud::DrawTextColor(buf, SCREEN_WIDTH * 0.5f, by - 6.0f, 40.0f, 1, 1.0f, 0.88f, 0.70f, a, 2);
+	Hud::DrawTextColor("ここへ出発しますか？", SCREEN_WIDTH * 0.5f, by + 60.0f, 32.0f, 1, 0.92f, 0.90f, 0.86f, a, 2);
+	const char* opts[2] = { "出発する", "やめる" };
+	for (int i = 0; i < 2; i++)
+	{
+		float x = bx + 120.0f + i * 300.0f;
+		bool sel = (i == m_DepartSel);
+		if (sel) Hud::DrawFilledRect(x - 20.0f, by + 150.0f, 240.0f, 60.0f, 0.32f, 0.09f, 0.06f, 0.9f * a);
+		Hud::DrawTextColor(opts[i], x + 100.0f, by + 158.0f, 34.0f, 1, sel ? 1.0f : 0.65f, sel ? 0.94f : 0.62f, sel ? 0.86f : 0.60f, a, 2);
+	}
+}
+
+void TownUI::Draw()
+{
+	Hud::Begin();
+
+	DrawLabels();
+	DrawHud();
+	DrawPrompt();
+	DrawTalk();
+	DrawShop();
+	DrawDepart();
+
+	// 中央の通知
+	if (m_NoticeTimer > 0.0f && m_Notice[0] != '\0')
+	{
+		float a = Saturate(m_NoticeTimer / 0.4f);
+		float w = Hud::MeasureText(m_Notice, 34.0f, 2);
+		Hud::DrawFilledRect(SCREEN_WIDTH * 0.5f - w * 0.5f - 40.0f, 230.0f, w + 80.0f, 64.0f, 0.03f, 0.03f, 0.04f, 0.8f * a);
+		Hud::DrawLine(SCREEN_WIDTH * 0.5f - w * 0.5f - 40.0f, 294.0f, SCREEN_WIDTH * 0.5f + w * 0.5f + 40.0f, 294.0f, 2.0f, 0.85f, 0.55f, 0.25f, a);
+		Hud::DrawTextColor(m_Notice, SCREEN_WIDTH * 0.5f, 242.0f, 34.0f, 1, 1.0f, 0.94f, 0.84f, a, 2);
+	}
+
+	Subtitle::Draw(SCREEN_HEIGHT - 180.0f);
+
+	PauseMenu* pause = Manager::GetGameObject<PauseMenu>();
+	if (pause) pause->DrawUI();
+	SettingsScreen* settings = Manager::GetGameObject<SettingsScreen>();
+	if (settings) settings->DrawUI();
+
+	Hud::DrawFullScreenTint(0.0f, 0.0f, 0.0f, Manager::GetFadeAlpha());
+	Hud::End();
+}

@@ -20,6 +20,8 @@ enum class SparkStyle
 	Heavy,      // 強攻撃: 少し赤みが強い
 	Parry,      // パリィ: 白→青
 	Damage,     // プレイヤーの被弾: 白→赤
+	Heal,       // ボスの再生(フェーズ2): 白→緑
+	Void,       // 雑魚敵(虚無の兵): 白→紫
 };
 
 class SlashTrail
@@ -64,6 +66,7 @@ public:
 		float life;
 		float maxLife;
 		bool heavy;
+		bool heal;    // true: 回復量(「+123」と表示)
 	};
 
 private:
@@ -90,6 +93,8 @@ private:
 		float life;
 		float maxLife;
 		XMFLOAT4 color;
+		XMFLOAT3 emission;
+		float gravity;   // 1=普通に落ちる / 0=無重力(宇宙)
 	};
 
 	struct Dust
@@ -110,6 +115,7 @@ private:
 		XMFLOAT3 color;
 		bool linear;   // true: 一定速度で広がる細いリング(ボスの大技。見た目と当たり判定を一致させる)
 		float speed;
+		bool marker = false; // true: 着地点の予告(外から縮んでくる細いリング)
 	};
 
 	struct Flash
@@ -138,6 +144,8 @@ private:
 	std::vector<Flash> m_Flashes;
 	std::vector<DamageNumber> m_DamageNumbers;
 	std::vector<AfterImage> m_AfterImages;
+
+	static bool s_BlobShadows;
 
 	SlashTrail m_PlayerTrail;
 	SlashTrail m_BossTrail;
@@ -168,6 +176,9 @@ public:
 
 	static EffectManager* Get();
 
+	// 足元の丸影を描くか(タイトル画面ではステンシルシャドウを使うのでOFF)
+	static void SetBlobShadows(bool enabled) { s_BlobShadows = enabled; }
+
 	void SpawnHitSparks(const Vector3& position, const Vector3& direction, int count, bool heavy);
 	void SpawnSparks(const Vector3& position, const Vector3& direction, int count, SparkStyle style, float speedScale = 1.0f);
 	void SpawnImpactFlash(const Vector3& position, float size, bool heavy);
@@ -181,9 +192,16 @@ public:
 	// 一定速度で広がる危険なリング(ボスの大技)。ボス側の当たり判定と同じ速さにする
 	void SpawnDangerRing(const Vector3& center, float speed, float maxRadius, const XMFLOAT3& color);
 	void SpawnShockwave(const Vector3& groundPosition, float radius, bool heavy);
+	// 攻撃が来る場所の予告(ボスの跳躍叩きつけの着地点)。lifeの間に外から縮んでくる
+	void SpawnTargetMarker(const Vector3& center, float radius, float life, const XMFLOAT3& color);
 	void SpawnDebris(const Vector3& position, int count, float power);
+	// 色つき・発光する破片(雑魚敵の撃破など)。gravity=0なら無重力でふわっと散る
+	void SpawnColoredDebris(const Vector3& position, int count, float power, const XMFLOAT4& color, const XMFLOAT3& emission, float gravity = 1.0f);
+	// fromからtoへ一直線に流れる光(雑魚敵→ボスへの「再生の糸」など)
+	void SpawnStream(const Vector3& from, const Vector3& to, int count, SparkStyle style, float travelTime = 0.55f);
 	void SpawnDust(const Vector3& position, int count, float spread);
 	void SpawnDamageNumber(const Vector3& position, int value, bool heavy);
+	void SpawnHealNumber(const Vector3& position, int value);
 
 	SlashTrail& GetPlayerTrail() { return m_PlayerTrail; }
 	SlashTrail& GetBossTrail() { return m_BossTrail; }

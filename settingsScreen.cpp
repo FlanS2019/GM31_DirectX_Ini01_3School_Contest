@@ -299,7 +299,8 @@ void SettingsScreen::DrawHowToPlayOverlay()
 	Hud::DrawText("R: 必殺技(ゲージMAX時)", centerX + 420.0f, 630.0f, 30.0f, true);
 	Hud::DrawText("Tab / 中クリック: ロックオン切替", centerX - 420.0f, 730.0f, 30.0f, true);
 	Hud::DrawText("ESC: 一時停止", centerX + 420.0f, 730.0f, 30.0f, true);
-	Hud::DrawText("攻撃が当たる直前にShiftでジャストパリィ!", centerX, 830.0f, 26.0f, true);
+	Hud::DrawText("攻撃が当たる直前にShiftでジャストパリィ!  直前にSpaceでジャスト回避(敵がスローに)", centerX, 795.0f, 26.0f, true);
+	Hud::DrawText("のけぞり・吹き飛び中にSpace: 緊急回避(衝撃波で抜け出す・15秒に1回)", centerX, 840.0f, 26.0f, true);
 
 	Hud::DrawText("[ESC / Enter / クリック] 閉じる", centerX, 900.0f, 26.0f, true);
 }

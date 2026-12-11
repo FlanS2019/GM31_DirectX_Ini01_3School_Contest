@@ -12,6 +12,8 @@
 #include "gameTime.h"
 #include "battle.h"
 #include "light.h"
+#include "minion.h"
+#include "subtitle.h"
 #include <cmath>
 
 using namespace Combat;
@@ -20,14 +22,14 @@ int Boss::s_NextHitId = 1;
 
 namespace
 {
-	const float kApproachSpeed = 2.6f;
+	const float kApproachSpeed = 3.0f;
 	const float kStrafeSpeed = 1.1f;
 	const float kTurnSpeed = 2.8f;
 	const float kCloseRange = 4.3f;         // この距離以内なら斬りかかる
 	const float kChargeRange = 7.5f;        // これより離れていると突進することがある
 	const float kBreakDuration = 3.0f;      // 体勢崩し(膝をつく)時間
 	const float kParryStaggerDuration = 1.5f;
-	const float kBreakRegenPerSec = 12.0f;
+	const float kBreakRegenPerSec = 15.0f;
 	const float kBreakRegenDelay = 3.0f;
 
 	// 突進
@@ -50,6 +52,29 @@ namespace
 	const float kRingMaxRadius = 11.0f;
 	const float kRingTimes[3] = { 1.28f, 1.62f, 1.96f }; // 攻撃開始からの時間(1つ目は叩きつけと同時)
 	const float kRingHalfWidth = 0.55f;
+
+	// 強化(調整)
+	const float kFlinchImmuneTime = 4.0f;   // 一度ひるんだら、しばらくは強攻撃でもひるまない
+
+	// 回り込み斬り
+	const float kStepTime = 0.34f;
+	const float kStepSpeed = 11.0f;
+
+	// 跳躍叩きつけ
+	const float kJumpStart = 0.55f;
+	const float kJumpLand = 1.30f;
+	const float kJumpHeight = 6.0f;
+	const float kJumpRadius = 3.6f;      // 着地の衝撃の範囲
+	const float kJumpReach = 1.5f;       // 着地点から剣が叩きつけられる位置までの距離
+
+	// 召喚・再生(フェーズ2)
+	const float kSummonTime = 0.95f;
+	const float kSummonCooldown = 18.0f;
+	const int kMaxMinions = 4;
+	const float kRegenBase = 7.0f;       // 1秒あたりの回復量
+	const float kRegenPerMinion = 6.0f;  // 雑魚1体ごとに増える回復量
+
+	float RingMaxRadius() { return Arena::IsSpace() ? 16.5f : kRingMaxRadius; }
 
 	// ---- 攻撃データ(仕様書14.2) ----
 	struct BossWindow
@@ -87,7 +112,100 @@ namespace
 			{ 1.41f, 1.56f, 45.0f, 3.0f, false }, { 2.00f, 2.14f, 100.0f, 8.0f, true } }, 1.80f, 2.12f, 3.0f },
 		// Wide(フェーズ2): 大きく振りかぶって地面を叩き、衝撃波を3回広げる(仕様書14.2「大技: 距離を取る」)
 		{ 3.20f, 0.60f, 0, { { 0, 0, 0, 0, false }, { 0, 0, 0, 0, false }, { 0, 0, 0, 0, false } }, 0.80f, 1.28f, 0.0f },
+		// StepSlash: 横へ素早く回り込んでから薙ぎ払う(背後に回ったプレイヤーにも届く)
+		{ 1.65f, 0.50f, 1, { { 0.67f, 0.85f, 85.0f, 5.5f, false } }, 0.40f, -1.0f, 4.0f },
+		// JumpSlam: 跳び上がって叩きつける(着地点に予告リング。着地の衝撃も範囲攻撃)
+		{ 2.60f, 0.50f, 1, { { 1.26f, 1.40f, 120.0f, 10.0f, true } }, 0.30f, kJumpLand, 0.0f },
+		// Summon(フェーズ2): 剣を掲げて虚無の兵を呼び出す
+		{ 1.90f, 1.90f, 0, { { 0, 0, 0, 0, false } }, -1.0f, -1.0f, 0.0f },
 	};
+
+	// ---- 個体ごとの強さ・技(DREADBLADE ゲーム展開案 3章) ----
+	struct BossProfile
+	{
+		const char* name;
+		const char* rageName;
+		float hp;
+		float scale;
+		float damageScale;
+		float attackSpeed;   // 攻撃モーションの速さ
+		float moveSpeed;
+		float cooldown;      // 次の行動までの待ち(大きいほど攻撃後の隙が長い)
+		float breakMax;
+		bool phase2;
+		// 近距離で選ぶ技の重み(フェーズ1): 通常斬り/連続/振り下ろし/回り込み/怒り(5連)
+		float wSlash, wCombo, wOverhead, wStep, wRage;
+		bool canJump;        // 遠距離から跳躍叩きつけを使うか
+	};
+
+	const BossProfile kProfiles[3] =
+	{
+		// 黒鉄の騎士(ラスボス)
+		{ "黒鉄の騎士", "黒鉄の騎士 -狂化-", 3400.0f, 1.75f, 1.3f, 1.0f, 1.0f, 1.0f, 130.0f, true,
+		  0.26f, 0.28f, 0.22f, 0.24f, 0.0f, true },
+		// 守門兵: 大振りで分かりやすい。攻撃後の硬直が長い
+		{ "守門兵", "守門兵", 1700.0f, 1.95f, 1.0f, 0.85f, 0.8f, 1.8f, 110.0f, false,
+		  0.45f, 0.0f, 0.55f, 0.0f, 0.0f, false },
+		// 双刃の執行者: 素早い接近と連続攻撃
+		{ "双刃の執行者", "双刃の執行者", 1900.0f, 1.5f, 0.85f, 1.3f, 1.45f, 0.55f, 120.0f, false,
+		  0.15f, 0.30f, 0.05f, 0.25f, 0.25f, true },
+	};
+
+	const BossProfile& ProfileOf(Boss::Variant v) { return kProfiles[(int)v]; }
+
+	BlockStyle MakeBossStyle();
+
+	BlockStyle MakeVariantStyle(Boss::Variant v)
+	{
+		BlockStyle s = MakeBossStyle();
+		if (v == Boss::Variant::Gatekeeper)
+		{
+			// 青銅の鎧・金の縁取り・琥珀色の目。大盾と幅広の大剣
+			s.skin = XMFLOAT4(0.25f, 0.22f, 0.18f, 1.0f);
+			s.helmetColor = XMFLOAT4(0.42f, 0.35f, 0.24f, 1.0f);
+			s.torso = XMFLOAT4(0.38f, 0.31f, 0.21f, 1.0f);
+			s.trim = XMFLOAT4(0.70f, 0.55f, 0.24f, 1.0f);
+			s.sleeve = XMFLOAT4(0.34f, 0.28f, 0.20f, 1.0f);
+			s.hand = XMFLOAT4(0.22f, 0.19f, 0.15f, 1.0f);
+			s.legs = XMFLOAT4(0.30f, 0.25f, 0.18f, 1.0f);
+			s.boots = XMFLOAT4(0.18f, 0.15f, 0.12f, 1.0f);
+			s.eye = XMFLOAT4(1.0f, 0.80f, 0.30f, 1.0f);
+			s.eyeEmission = XMFLOAT3(1.1f, 0.75f, 0.20f);
+			s.blade = XMFLOAT4(0.45f, 0.44f, 0.45f, 1.0f);
+			s.bladeEdge = XMFLOAT4(0.75f, 0.72f, 0.66f, 1.0f);
+			s.bladeEdgeEmission = XMFLOAT3(0.12f, 0.10f, 0.06f);
+			s.guard = XMFLOAT4(0.70f, 0.55f, 0.24f, 1.0f);
+			s.bladeLength = 1.50f;
+			s.bladeWidth = 0.34f;
+			s.shield = true;
+			s.shieldColor = XMFLOAT4(0.33f, 0.28f, 0.20f, 1.0f);
+			s.shieldTrim = XMFLOAT4(0.70f, 0.55f, 0.24f, 1.0f);
+			s.shieldEmission = XMFLOAT3(0.55f, 0.35f, 0.08f);
+		}
+		else if (v == Boss::Variant::Executioner)
+		{
+			// 黒と深紅の細身の鎧・銀の縁取り・紫の目。細い二刀
+			s.skin = XMFLOAT4(0.12f, 0.08f, 0.10f, 1.0f);
+			s.helmetColor = XMFLOAT4(0.20f, 0.06f, 0.08f, 1.0f);
+			s.torso = XMFLOAT4(0.20f, 0.05f, 0.07f, 1.0f);
+			s.trim = XMFLOAT4(0.72f, 0.72f, 0.78f, 1.0f);
+			s.sleeve = XMFLOAT4(0.14f, 0.05f, 0.06f, 1.0f);
+			s.hand = XMFLOAT4(0.10f, 0.07f, 0.08f, 1.0f);
+			s.legs = XMFLOAT4(0.12f, 0.05f, 0.06f, 1.0f);
+			s.boots = XMFLOAT4(0.08f, 0.05f, 0.05f, 1.0f);
+			s.eye = XMFLOAT4(0.70f, 0.55f, 1.0f, 1.0f);
+			s.eyeEmission = XMFLOAT3(0.75f, 0.50f, 1.30f);
+			s.blade = XMFLOAT4(0.20f, 0.18f, 0.26f, 1.0f);
+			s.bladeEdge = XMFLOAT4(0.80f, 0.75f, 1.0f, 1.0f);
+			s.bladeEdgeEmission = XMFLOAT3(0.35f, 0.25f, 0.60f);
+			s.guard = XMFLOAT4(0.72f, 0.72f, 0.78f, 1.0f);
+			s.gripLength = 0.28f;
+			s.bladeLength = 1.15f;
+			s.bladeWidth = 0.16f;
+			s.dualBlade = true;
+		}
+		return s;
+	}
 
 	BlockStyle MakeBossStyle()
 	{
@@ -352,6 +470,46 @@ namespace
 		return SampleBossKeys(keys, 6, t);
 	}
 
+	// 回り込み斬り: 横へ動きながら振りかぶり、そのまま薙ぎ払う(通常斬りを少し遅らせたもの)
+	BlockPose StepSlashPose(float t)
+	{
+		return SlashPose(t - 0.05f);
+	}
+
+	BlockPose JumpPose(float t)
+	{
+		static bool init = false;
+		static BossKey keys[7];
+		if (!init)
+		{
+			init = true;
+			keys[0] = { 0.00f, StancePose(), 2 };
+			keys[1] = { 0.45f, BlockPose::Lerp(CrouchPose(), OverheadRaise(), 0.35f), 0 };
+			keys[2] = { 0.75f, OverheadRaise(), 0 };
+			keys[3] = { 1.12f, OverheadHold(), 1 };
+			keys[4] = { 1.30f, OverheadSlam(), 0 };
+			keys[5] = { 2.05f, BlockPose::Lerp(OverheadSlam(), StancePose(), 0.15f), 0 };
+			keys[6] = { 2.60f, StancePose(), 0 };
+		}
+		return SampleBossKeys(keys, 7, t);
+	}
+
+	BlockPose SummonPose(float t)
+	{
+		static bool init = false;
+		static BossKey keys[5];
+		if (!init)
+		{
+			init = true;
+			keys[0] = { 0.00f, StancePose(), 0 };
+			keys[1] = { 0.55f, WideRaise(), 0 };
+			keys[2] = { 1.30f, BlockPose::Lerp(WideRaise(), RoarPose(), 0.25f), 0 };
+			keys[3] = { 1.60f, BlockPose::Lerp(RoarPose(), StancePose(), 0.5f), 0 };
+			keys[4] = { 1.90f, StancePose(), 0 };
+		}
+		return SampleBossKeys(keys, 5, t);
+	}
+
 	BlockPose ComboPose(float t)
 	{
 		static bool init = false;
@@ -378,7 +536,7 @@ namespace
 void Boss::Init()
 {
 	BlockMesh::Init();
-	m_Model.SetStyle(MakeBossStyle());
+	m_Model.SetStyle(MakeVariantStyle(m_Variant));
 
 	m_Position = Vector3(0.0f, 0.0f, 6.0f);
 	m_Yaw = XM_PI;
@@ -433,12 +591,20 @@ void Boss::Update()
 {
 	// 必殺技の間は時間が止まる(撃破された時だけは倒れる動きを続ける)
 	bool frozen = m_Frozen && m_State != State::Dead;
-	float dt = frozen ? 0.0f : GameTime::Dt();
+	float dt = frozen ? 0.0f : GameTime::EnemyDt(); // ジャスト回避のスロー中は敵だけゆっくり
 	m_Time += dt;
 	m_StateTime += dt;
 
 	if (m_FlashTimer > 0.0f) m_FlashTimer -= GameTime::RealDt();
 	if (m_RecoilTimer > 0.0f) m_RecoilTimer -= dt;
+	if (m_FlinchImmune > 0.0f) m_FlinchImmune -= dt;
+
+	// 跳躍が途中で中断された(体勢崩し・撃破など)ら地面へ落ちる
+	if (m_State != State::Attack && m_JumpY > 0.0f)
+	{
+		m_JumpY -= 14.0f * dt;
+		if (m_JumpY < 0.0f) m_JumpY = 0.0f;
+	}
 
 	if (!m_TitleMode)
 	{
@@ -507,8 +673,8 @@ void Boss::Update()
 		}
 	}
 
-	BlockPose target = BuildPose();
-	float follow = 10.0f;
+	BlockPose target = m_OpMode ? BuildOpeningPose() : BuildPose();
+	float follow = m_OpMode ? 16.0f : 10.0f;
 	if (m_State == State::Attack) follow = 28.0f;
 	if (m_State == State::Flinch || m_State == State::ParryStagger || m_RecoilTimer > 0.0f) follow = 22.0f;
 	m_Pose = BlockPose::Lerp(m_Pose, target, Saturate(1.0f - expf(-follow * dt)));
@@ -521,7 +687,7 @@ void Boss::Update()
 	}
 	m_Model.SetTilt(tilt, 0.0f);
 
-	BlockStyle style = MakeBossStyle();
+	BlockStyle style = MakeVariantStyle(m_Variant);
 	if (m_State == State::Dead)
 	{
 		// 撃破後は目と刃の光が消えていく
@@ -535,10 +701,38 @@ void Boss::Update()
 		const BossAttackDef& def = kAttackDefs[(int)m_AttackKind];
 		float firstStart = (m_AttackKind == AttackKind::Charge) ? kChargeWindup
 			: (def.windowCount > 0 ? def.windows[0].start : def.impactTime);
-		float glow = SmoothStep01(m_AttackTime / firstStart);
-		if (m_AttackKind == AttackKind::Overhead || m_AttackKind == AttackKind::Charge || m_AttackKind == AttackKind::Wide) glow *= 1.6f;
+		float glow = (firstStart > 0.0f) ? SmoothStep01(m_AttackTime / firstStart) : 0.0f;
+		if (m_AttackKind == AttackKind::Summon) glow = 0.6f + 0.4f * sinf(m_Time * 12.0f);
+		if (m_AttackKind == AttackKind::Overhead || m_AttackKind == AttackKind::Charge || m_AttackKind == AttackKind::Wide
+			|| m_AttackKind == AttackKind::JumpSlam) glow *= 1.6f;
 		style.bladeEdgeEmission = XMFLOAT3(style.bladeEdgeEmission.x + 0.8f * glow, style.bladeEdgeEmission.y + 0.10f * glow, style.bladeEdgeEmission.z + 0.04f * glow);
 		style.eyeEmission = XMFLOAT3(style.eyeEmission.x + 0.6f * glow, style.eyeEmission.y + 0.1f * glow, style.eyeEmission.z);
+	}
+	if (m_OpMode)
+	{
+		// オープニング: 眠っている間は目と刃の光が消えている。目覚めた瞬間に強く燃え上がる
+		OpeningPose op = (OpeningPose)m_OpPose;
+		if (op == OpeningPose::Dormant)
+		{
+			style.eyeEmission = XMFLOAT3(0.0f, 0.0f, 0.0f);
+			style.eye = XMFLOAT4(0.05f, 0.04f, 0.04f, 1.0f);
+			style.bladeEdgeEmission = XMFLOAT3(0.0f, 0.0f, 0.0f);
+		}
+		else
+		{
+			float flare = (op == OpeningPose::Awaken) ? expf(-m_OpTime * 1.5f) : 0.0f;
+			if (op == OpeningPose::Roar || op == OpeningPose::Slam) flare = 0.6f;
+			style.eyeEmission = XMFLOAT3(style.eyeEmission.x * 1.4f + 2.5f * flare, style.eyeEmission.y + 0.5f * flare, style.eyeEmission.z + 0.1f * flare);
+			style.bladeEdgeEmission = XMFLOAT3(style.bladeEdgeEmission.x + 0.6f + 0.6f * flare, style.bladeEdgeEmission.y + 0.06f, style.bladeEdgeEmission.z);
+		}
+	}
+	else if (m_TitleMode)
+	{
+		// タイトル画面: 数秒に一度、目と刃が一瞬だけ赤く光る
+		float cycle = fmodf(m_Time, 6.5f);
+		float k = (cycle < 0.7f) ? sinf(cycle / 0.7f * XM_PI) : 0.0f;
+		style.eyeEmission = XMFLOAT3(style.eyeEmission.x + 1.6f * k, style.eyeEmission.y + 0.30f * k, style.eyeEmission.z + 0.08f * k);
+		style.bladeEdgeEmission = XMFLOAT3(style.bladeEdgeEmission.x + 0.7f * k, style.bladeEdgeEmission.y + 0.06f * k, style.bladeEdgeEmission.z);
 	}
 	if (m_Phase2 && m_State != State::Dead)
 	{
@@ -549,9 +743,12 @@ void Boss::Update()
 	}
 	m_Model.SetStyle(style);
 
-	m_Model.SetTransform(XMFLOAT3(m_Position.x, m_Position.y, m_Position.z), m_Yaw, kScale);
+	m_Model.SetTransform(XMFLOAT3(m_Position.x, m_Position.y + m_JumpY, m_Position.z), m_Yaw, m_DrawScale);
 	m_Model.SetPose(m_Pose);
+	if (m_TitleMode && !m_OpMode) m_Model.SetTilt(-0.22f * m_TitleImpact, 0.0f); // 覚醒演出の一撃でのけぞる
 	m_Model.UpdateMatrices();
+
+	if (!m_TitleMode && !frozen) UpdateRegen(dt);
 
 	if (m_State == State::Attack && !frozen)
 	{
@@ -596,7 +793,8 @@ void Boss::UpdateAI(float dt)
 	Vector3 right(cosf(m_Yaw), 0.0f, -sinf(m_Yaw));
 	Vector3 move(0.0f, 0.0f, 0.0f);
 
-	float moveScale = m_Phase2 ? kPhase2MoveSpeed : 1.0f;
+	float moveScale = MoveSpeedScale();
+	if (m_Phase2 && m_SummonCooldown > 0.0f && canAttack) m_SummonCooldown -= dt;
 
 	if (m_ActionCooldown > 0.0f || !canAttack)
 	{
@@ -627,37 +825,59 @@ void Boss::UpdateAI(float dt)
 		// 倒れている相手には追い打ちしない(理不尽な連続被弾を防ぐ)
 		m_ActionCooldown = 0.4f;
 	}
+	else if (m_Phase2 && m_SummonCooldown <= 0.0f && Minion::CountAlive() < 2)
+	{
+		// フェーズ2: 雑魚が減ったら呼び足す
+		StartAttack(AttackKind::Summon);
+		return;
+	}
 	else if (dist <= kCloseRange)
 	{
-		// 近距離: 技を選ぶ。同じ技は3回続けない。フェーズ2では怒り攻撃と大技が加わる
+		// 近距離: 技を選ぶ。同じ技は続けない。フェーズ2では怒り攻撃と大技が加わる
 		AttackKind kind;
 		float r = RandomRange(0.0f, 1.0f);
 		if (!m_Phase2)
 		{
-			if (r < 0.40f) kind = AttackKind::Slash;
-			else if (r < 0.75f) kind = AttackKind::Combo;
-			else kind = AttackKind::Overhead;
+			// 個体ごとの重みで選ぶ
+			const BossProfile& pr = ProfileOf(m_Variant);
+			float total = pr.wSlash + pr.wCombo + pr.wOverhead + pr.wStep + pr.wRage;
+			float x = r * total;
+			if ((x -= pr.wSlash) < 0.0f) kind = AttackKind::Slash;
+			else if ((x -= pr.wCombo) < 0.0f) kind = AttackKind::Combo;
+			else if ((x -= pr.wOverhead) < 0.0f) kind = AttackKind::Overhead;
+			else if ((x -= pr.wStep) < 0.0f) kind = AttackKind::StepSlash;
+			else kind = AttackKind::Rage;
 		}
 		else
 		{
-			if (r < 0.18f) kind = AttackKind::Slash;
-			else if (r < 0.38f) kind = AttackKind::Combo;
-			else if (r < 0.52f) kind = AttackKind::Overhead;
+			if (r < 0.10f) kind = AttackKind::Slash;
+			else if (r < 0.25f) kind = AttackKind::Combo;
+			else if (r < 0.37f) kind = AttackKind::Overhead;
+			else if (r < 0.52f) kind = AttackKind::StepSlash;
 			else if (r < 0.82f) kind = AttackKind::Rage;
 			else kind = AttackKind::Wide;
 		}
 
 		if (kind == m_LastAttack && m_RepeatCount >= 1)
 		{
-			kind = (kind == AttackKind::Slash) ? AttackKind::Combo : AttackKind::Slash;
+			// 同じ技を続けない(守門兵は連続攻撃を持たないので振り下ろしと交互に)
+			if (m_Variant == Variant::Gatekeeper) kind = (kind == AttackKind::Slash) ? AttackKind::Overhead : AttackKind::Slash;
+			else kind = (kind == AttackKind::Slash) ? AttackKind::Combo : AttackKind::Slash;
 		}
 		StartAttack(kind);
 		return;
 	}
-	else if (dist > kChargeRange && RandomRange(0.0f, 1.0f) < 0.55f * dt * 4.0f)
+	else if (dist > kChargeRange && RandomRange(0.0f, 1.0f) < 0.6f * dt * 4.0f)
 	{
-		// 遠距離: ときどき突進(仕様書14.1「プレイヤー遠距離→突進」)
-		StartAttack(AttackKind::Charge);
+		// 遠距離: 突進か跳躍叩きつけ(仕様書14.1「プレイヤー遠距離→突進」)
+		bool jump = ProfileOf(m_Variant).canJump && RandomRange(0.0f, 1.0f) >= 0.55f;
+		StartAttack(jump ? AttackKind::JumpSlam : AttackKind::Charge);
+		return;
+	}
+	else if (ProfileOf(m_Variant).canJump && dist > 5.0f && dist < 12.0f && m_LastAttack != AttackKind::JumpSlam && RandomRange(0.0f, 1.0f) < 0.12f * dt * 4.0f)
+	{
+		// 中距離: 跳び上がって一気に間合いを詰める
+		StartAttack(AttackKind::JumpSlam);
 		return;
 	}
 	else if (m_Phase2 && dist < 10.0f && RandomRange(0.0f, 1.0f) < 0.15f * dt * 4.0f)
@@ -702,12 +922,23 @@ void Boss::StartAttack(AttackKind kind)
 	m_Dashing = false;
 	m_DashEndTime = -1.0f;
 	m_DustTimer = 0.0f;
+	m_ChainChecked = false;
+	m_JumpStarted = false;
+	m_JumpY = 0.0f;
+	m_SummonDone = false;
+	m_AfterImageTimer = 0.0f;
+	m_StepDir = (rand() % 2 == 0) ? 1.0f : -1.0f;
+
+	if (kind == AttackKind::Summon)
+	{
+		BattleSound::PlayGlobal(BattleSe::Roar, 1.25f, 0.7f);
+	}
 }
 
 void Boss::UpdateAttack(float dt)
 {
 	// フェーズ2は攻撃速度が上がる(仕様書15章)
-	m_AttackTime += dt * (m_Phase2 ? kPhase2Speed : 1.0f);
+	m_AttackTime += dt * AttackSpeed();
 	float t = m_AttackTime;
 	Vector3 forward(sinf(m_Yaw), 0.0f, cosf(m_Yaw));
 
@@ -768,13 +999,120 @@ void Boss::UpdateAttack(float dt)
 		if (m_DashEndTime >= 0.0f && t >= m_DashEndTime + kChargeRecover)
 		{
 			ChangeState(State::Idle);
-			m_ActionCooldown = RandomRange(0.6f, 1.2f) * (m_Phase2 ? 0.6f : 1.0f);
+			m_ActionCooldown = RandomRange(0.3f, 0.7f) * CooldownScale();
 			m_StrafeDir = (rand() % 2 == 0) ? 1.0f : -1.0f;
 		}
 		return;
 	}
 
 	const BossAttackDef& def = kAttackDefs[(int)m_AttackKind];
+
+	// 回り込み斬り: 振りかぶりながら横へ素早く踏み込む
+	if (m_AttackKind == AttackKind::StepSlash && t < kStepTime)
+	{
+		Vector3 right(cosf(m_Yaw), 0.0f, -sinf(m_Yaw));
+		float u = t / kStepTime;
+		m_Position += (right * (m_StepDir * kStepSpeed * (1.0f - u)) + forward * 2.0f) * dt;
+		FacePlayer(dt, 12.0f);
+		m_MoveBlend = 1.0f;
+		m_WalkPhase += dt * 10.0f;
+
+		m_AfterImageTimer -= dt;
+		if (m_AfterImageTimer <= 0.0f)
+		{
+			m_AfterImageTimer = 0.06f;
+			EffectManager* effects = EffectManager::Get();
+			if (effects)
+			{
+				effects->SpawnAfterImage(m_Model, XMFLOAT3(1.0f, 0.30f, 0.20f), 0.30f);
+				effects->SpawnDust(m_Position, 1, 0.4f);
+			}
+		}
+	}
+
+	// 跳躍叩きつけ: 跳び上がって、プレイヤーがいた場所の手前へ着地する
+	if (m_AttackKind == AttackKind::JumpSlam)
+	{
+		if (t >= kJumpStart && t < kJumpLand)
+		{
+			if (!m_JumpStarted)
+			{
+				m_JumpStarted = true;
+				m_JumpFrom = m_Position;
+				m_JumpTo = m_Position;
+
+				Player* player = Manager::GetGameObject<Player>();
+				Vector3 dir = forward;
+				if (player)
+				{
+					Vector3 p = player->GetPosition();
+					Vector3 to(p.x - m_Position.x, 0.0f, p.z - m_Position.z);
+					float len = to.length();
+					if (len > 0.001f)
+					{
+						dir = to * (1.0f / len);
+						m_JumpTo = Vector3(p.x, 0.0f, p.z) - dir * kJumpReach;
+					}
+				}
+				Arena::ClampToArena(m_JumpTo, kRadius);
+				m_Yaw = atan2f(dir.x, dir.z);
+
+				EffectManager* effects = EffectManager::Get();
+				if (effects)
+				{
+					Vector3 impact = m_JumpTo + dir * kJumpReach;
+					effects->SpawnTargetMarker(impact, kJumpRadius, (kJumpLand - kJumpStart) / AttackSpeed(), XMFLOAT3(1.0f, 0.25f, 0.12f));
+					effects->SpawnDust(m_Position, 10, 1.0f);
+				}
+				BattleSound::PlayGlobal(BattleSe::SwingHeavy, 0.55f, 1.0f);
+				Camera* camera = Manager::GetGameObject<Camera>();
+				if (camera) camera->AddShake(0.15f, 0.2f);
+			}
+
+			float u = (t - kJumpStart) / (kJumpLand - kJumpStart);
+			m_Position = m_JumpFrom + (m_JumpTo - m_JumpFrom) * u;
+			m_JumpY = kJumpHeight * 4.0f * u * (1.0f - u);
+		}
+		else
+		{
+			m_JumpY = 0.0f;
+		}
+	}
+
+	// 召喚
+	if (m_AttackKind == AttackKind::Summon && !m_SummonDone && t >= kSummonTime)
+	{
+		m_SummonDone = true;
+		int alive = Minion::CountAlive();
+		int count = kMaxMinions - alive;
+		if (count > 3) count = 3;
+		if (count > 0)
+		{
+			SummonMinions(count);
+			Subtitle::Show("来たれ、虚無の兵よ。", 2.4f, "黒鉄の騎士");
+		}
+		m_SummonCooldown = kSummonCooldown;
+	}
+
+	// 通常斬りの後は、そのまま次の技へつなぐことがある(攻撃の「つなぎ」)
+	float chainAt = -1.0f;
+	if (m_AttackKind == AttackKind::Slash) chainAt = 1.10f;
+	else if (m_AttackKind == AttackKind::StepSlash) chainAt = 1.20f;
+	if (chainAt > 0.0f && !m_ChainChecked && t >= chainAt)
+	{
+		m_ChainChecked = true;
+		Player* player = Manager::GetGameObject<Player>();
+		// 守門兵はつなぎ技を出しにくい(攻撃後の隙を狙いやすく)
+		float chainChance = m_Phase2 ? 0.60f : ((m_Variant == Variant::Gatekeeper) ? 0.20f : 0.42f);
+		if (Battle::IsFighting() && player && !player->IsDead() && !player->IsKnockedDown()
+			&& DistanceToPlayer() <= kCloseRange + 1.0f && RandomRange(0.0f, 1.0f) < chainChance)
+		{
+			AttackKind next = (RandomRange(0.0f, 1.0f) < 0.5f || m_Variant == Variant::Gatekeeper) ? AttackKind::Overhead : AttackKind::Combo;
+			if (m_Phase2 && RandomRange(0.0f, 1.0f) < 0.35f) next = AttackKind::Rage;
+			StartAttack(next);
+			return;
+		}
+	}
 
 	// 向き直り: 振りかぶりの前半だけ(以降は固定 = 見てから横に避けられる)
 	bool inWindow = false;
@@ -801,7 +1139,7 @@ void Boss::UpdateAttack(float dt)
 	if (t >= def.duration)
 	{
 		ChangeState(State::Idle);
-		m_ActionCooldown = RandomRange(0.7f, 1.5f) * (m_Phase2 ? 0.6f : 1.0f);
+		m_ActionCooldown = RandomRange(0.35f, 0.9f) * CooldownScale();
 		m_StrafeDir = (rand() % 2 == 0) ? 1.0f : -1.0f;
 	}
 }
@@ -922,7 +1260,7 @@ void Boss::CheckAttackHit(int windowIndex, float damage, float knockback, bool h
 	dir.normalize();
 
 	BossHitInfo info;
-	info.damage = damage;
+	info.damage = damage * DamageScale();
 	info.knockback = knockback;
 	info.direction = dir;
 	info.point = hitPoint;
@@ -986,6 +1324,8 @@ void Boss::DoImpact()
 	Vector3 forward(sinf(m_Yaw), 0.0f, cosf(m_Yaw));
 	Vector3 ground(tip.x, 0.0f, tip.z);
 	if (tip.y > 1.5f) ground = m_Position + forward * 3.5f;
+	bool jump = (m_AttackKind == AttackKind::JumpSlam);
+	if (jump) ground = m_Position + forward * kJumpReach;
 
 	if (m_AttackKind == AttackKind::Wide)
 	{
@@ -1004,12 +1344,17 @@ void Boss::DoImpact()
 	EffectManager* effects = EffectManager::Get();
 	if (effects)
 	{
-		effects->SpawnShockwave(ground, 5.0f, true);
-		effects->SpawnSparks(ground + Vector3(0.0f, 0.1f, 0.0f), Vector3(0.0f, 1.0f, 0.0f), 20, SparkStyle::Heavy);
+		effects->SpawnShockwave(ground, jump ? 7.5f : 5.0f, true);
+		effects->SpawnSparks(ground + Vector3(0.0f, 0.1f, 0.0f), Vector3(0.0f, 1.0f, 0.0f), jump ? 36 : 20, SparkStyle::Heavy);
+		if (jump)
+		{
+			effects->SpawnDust(m_Position, 16, 1.4f);
+			effects->SpawnDebris(ground, 18, 1.2f);
+		}
 	}
 
 	Camera* camera = Manager::GetGameObject<Camera>();
-	if (camera) camera->AddShake(0.30f, 0.35f);
+	if (camera) camera->AddShake(jump ? 0.45f : 0.30f, jump ? 0.45f : 0.35f);
 	BattleSound::PlayGlobal(BattleSe::Impact, 0.7f, 1.1f);
 
 	// 衝撃波: 剣が外れても近くにいれば少しダメージ(回避・ガードは有効)
@@ -1023,7 +1368,8 @@ void Boss::DoImpact()
 	Vector3 p = player->GetPosition();
 	float dx = p.x - ground.x;
 	float dz = p.z - ground.z;
-	if (dx * dx + dz * dz > 2.6f * 2.6f) return;
+	float reach = jump ? kJumpRadius : 2.6f;
+	if (dx * dx + dz * dz > reach * reach) return;
 
 	m_WindowDone[last] = true;
 
@@ -1032,12 +1378,12 @@ void Boss::DoImpact()
 	dir.normalize();
 
 	BossHitInfo info;
-	info.damage = 50.0f;
-	info.knockback = 6.0f;
+	info.damage = (jump ? 95.0f : 50.0f) * DamageScale();
+	info.knockback = jump ? 9.0f : 6.0f;
 	info.direction = dir;
 	info.point = Vector3(p.x, 0.6f, p.z);
 	info.hitId = m_HitIdBase + last;
-	info.heavy = false;
+	info.heavy = jump;
 	HandleHitResult(player->ReceiveBossAttack(info));
 }
 
@@ -1052,6 +1398,9 @@ BlockPose Boss::BuildAttackPose() const
 	case AttackKind::Combo:    return ComboPose(t);
 	case AttackKind::Rage:     return RagePose(t);
 	case AttackKind::Wide:     return WidePose(t);
+	case AttackKind::StepSlash: return StepSlashPose(t);
+	case AttackKind::JumpSlam: return JumpPose(t);
+	case AttackKind::Summon:   return SummonPose(t);
 	case AttackKind::Charge:
 	{
 		if (t < kChargeWindup)
@@ -1084,9 +1433,19 @@ BlockPose Boss::BuildPose() const
 	{
 	case State::Intro:
 	{
+		if (m_IntroReleased && !m_TitleMode) return StancePose(); // 戦闘開始: そのまま構える
 		BlockPose p = PlantedPose();
 		p.bodyY += breath * 0.015f;
 		p.body.x += breath * 0.015f;
+		if (m_TitleMode)
+		{
+			// タイトル画面: ゆっくり深く呼吸し、柄を握り直すように剣がわずかに揺れる
+			float slow = sinf(m_Time * 0.9f);
+			p.bodyY += slow * 0.03f;
+			p.body.x += slow * 0.03f;
+			p.head.x += sinf(m_Time * 0.5f) * 0.05f;
+			p.weapon.x += sinf(m_Time * 0.45f) * 0.03f;
+		}
 		return p;
 	}
 	case State::Break:
@@ -1191,8 +1550,8 @@ bool Boss::TakeHit(const HitInfo& hit)
 	m_FlashTimer = hit.heavy ? 0.12f : 0.08f;
 
 	// 巨体なので吹き飛びは控えめ。攻撃中(スーパーアーマー)・体勢崩し中はほとんど動かない
-	float knockScale = 0.55f;
-	if (m_State == State::Break || m_State == State::Attack) knockScale = 0.25f;
+	float knockScale = 0.35f;
+	if (m_State == State::Break || m_State == State::Attack) knockScale = 0.10f;
 	m_Knockback = hit.direction * (hit.knockback * knockScale);
 
 	if (m_Hp <= 0.0f)
@@ -1200,12 +1559,13 @@ bool Boss::TakeHit(const HitInfo& hit)
 		ChangeState(State::Dead);
 		m_Knockback = hit.direction * 2.0f;
 		BattleSound::PlayGlobal(BattleSe::BossFlinch, 0.55f, 1.2f);
+		Minion::KillAll(false); // ボスが倒れたら雑魚も消える
 		Battle::NotifyBossDefeated();
 		return true;
 	}
 
 	// HPが半分を切ったらフェーズ2へ(仕様書15章)
-	if (!m_Phase2 && m_Hp <= m_MaxHp * 0.5f)
+	if (!m_Phase2 && ProfileOf(m_Variant).phase2 && m_Hp <= m_MaxHp * 0.5f)
 	{
 		StartPhaseShift();
 		return true;
@@ -1237,16 +1597,19 @@ bool Boss::TakeHit(const HitInfo& hit)
 		}
 	}
 
-	// 攻撃中はひるまない(スーパーアーマー)。それ以外で強い攻撃を受けたらひるむ
-	if (hit.heavy && (m_State == State::Idle || m_State == State::Approach || m_State == State::Intro))
+	// スーパーアーマー: 攻撃中・フェーズ2はひるまない。それ以外でも強い攻撃でしかひるまず、
+	// 一度ひるんだらしばらくはひるまない(崩すには体勢崩しゲージを削るかパリィ)
+	if (hit.heavy && !m_Phase2 && m_FlinchImmune <= 0.0f
+		&& (m_State == State::Idle || m_State == State::Approach || m_State == State::Intro))
 	{
 		ChangeState(State::Flinch);
-		m_FlinchDuration = 0.65f;
+		m_FlinchDuration = 0.50f;
+		m_FlinchImmune = kFlinchImmuneTime;
 		BattleSound::PlayGlobal(BattleSe::BossFlinch, 0.75f);
 	}
 	else
 	{
-		m_RecoilDuration = hit.heavy ? 0.30f : 0.18f;
+		m_RecoilDuration = hit.heavy ? 0.22f : 0.10f;
 		m_RecoilTimer = m_RecoilDuration;
 	}
 
@@ -1255,10 +1618,11 @@ bool Boss::TakeHit(const HitInfo& hit)
 
 void Boss::GetHurtCapsule(Vector3& outA, Vector3& outB, float& outRadius) const
 {
-	float top = (m_State == State::Break) ? 2.2f : 2.85f;
-	outA = Vector3(m_Position.x, 0.75f, m_Position.z);
-	outB = Vector3(m_Position.x, top, m_Position.z);
-	outRadius = 0.85f;
+	float k = m_DrawScale / kScale; // 個体の大きさに合わせる
+	float top = ((m_State == State::Break) ? 2.2f : 2.85f) * k;
+	outA = Vector3(m_Position.x, 0.75f * k + m_JumpY, m_Position.z);
+	outB = Vector3(m_Position.x, top + m_JumpY, m_Position.z);
+	outRadius = 0.85f * k;
 }
 
 void Boss::Draw()
@@ -1279,6 +1643,12 @@ void Boss::Draw()
 		// フェーズ2: 全身が赤く脈打つ
 		float pulse = 0.5f + 0.5f * sinf(m_Time * 5.0f);
 		flash = XMFLOAT3(0.06f + 0.06f * pulse, 0.005f, 0.0f);
+	}
+	if (m_TitleImpact > 0.0f)
+	{
+		// タイトル画面の覚醒演出: 白く焼けてから赤く冷める
+		float k = m_TitleImpact;
+		flash = XMFLOAT3(flash.x + 1.2f * k, flash.y + 0.9f * k * k, flash.z + 0.7f * k * k * k);
 	}
 
 	m_Model.Draw(flash);
@@ -1323,6 +1693,10 @@ void Boss::UpdatePhaseShift(float dt)
 		m_ShiftRoarDone = true;
 		m_Phase2 = true;
 
+		// 咆哮で闘技場が崩れ、宇宙へ転移する
+		Arena* arena = Manager::GetGameObject<Arena>();
+		if (arena) arena->BeginSpaceTransition();
+
 		Camera* camera = Manager::GetGameObject<Camera>();
 		if (camera)
 		{
@@ -1339,6 +1713,7 @@ void Boss::UpdatePhaseShift(float dt)
 			effects->SpawnEmbers(FromXM(m_Model.GetChestPosition()), 60, 1.6f, SparkStyle::Damage);
 		}
 		BattleHud::ShowNotice("PHASE 2", 1.8f);
+		Subtitle::Show("……面白い。ならば、星の果てで終わらせよう。", 3.8f, "黒鉄の騎士");
 		BattleHud::FlashScreen(0.8f, 0.10f, 0.05f, 0.35f);
 
 		// 咆哮の風圧で近くのプレイヤーを押し返す
@@ -1367,7 +1742,15 @@ void Boss::UpdatePhaseShift(float dt)
 	if (t >= kPhaseShiftDuration)
 	{
 		ChangeState(State::Idle);
-		m_ActionCooldown = 0.3f;
+		m_ActionCooldown = 0.6f;
+
+		// 宇宙に着いたら、最初の虚無の兵を呼び出す
+		if (!m_ShiftSummonDone)
+		{
+			m_ShiftSummonDone = true;
+			SummonMinions(3);
+			m_SummonCooldown = kSummonCooldown;
+		}
 	}
 }
 
@@ -1384,7 +1767,7 @@ void Boss::SpawnRing(int index)
 	EffectManager* effects = EffectManager::Get();
 	if (effects)
 	{
-		effects->SpawnDangerRing(m_RingCenter, kRingSpeed, kRingMaxRadius, XMFLOAT3(1.0f, 0.30f, 0.12f));
+		effects->SpawnDangerRing(m_RingCenter, kRingSpeed, RingMaxRadius(), XMFLOAT3(1.0f, 0.30f, 0.12f));
 		if (index > 0) effects->SpawnDust(m_RingCenter, 6, 1.0f);
 	}
 	if (index > 0)
@@ -1415,7 +1798,7 @@ void Boss::UpdateRings()
 		}
 
 		float radius = kRingSpeed * (GameTime::Total() - m_RingSpawnTime[i]);
-		if (radius > kRingMaxRadius)
+		if (radius > RingMaxRadius())
 		{
 			m_RingSpawnTime[i] = -1.0f;
 			continue;
@@ -1430,7 +1813,7 @@ void Boss::UpdateRings()
 			dir.normalize();
 
 			BossHitInfo info;
-			info.damage = 85.0f;
+			info.damage = 85.0f * DamageScale();
 			info.knockback = 7.0f;
 			info.direction = dir;
 			info.point = Vector3(p.x, 0.5f, p.z);
@@ -1440,4 +1823,172 @@ void Boss::UpdateRings()
 			player->ReceiveBossAttack(info);
 		}
 	}
+}
+
+// ---------------------------------------------------------------------------
+// フェーズ2: 虚無の兵の召喚・体力の再生
+// ---------------------------------------------------------------------------
+void Boss::SummonMinions(int count)
+{
+	Player* player = Manager::GetGameObject<Player>();
+	Vector3 center = player ? player->GetPosition() : m_Position;
+
+	// プレイヤーを囲むように、ボスとは反対側を中心に並べる
+	Vector3 away(center.x - m_Position.x, 0.0f, center.z - m_Position.z);
+	float baseAngle = (away.length() > 0.001f) ? atan2f(away.x, away.z) : 0.0f;
+	for (int i = 0; i < count; i++)
+	{
+		float offset = (count > 1) ? ((float)i / (float)(count - 1) - 0.5f) * 2.4f : 0.0f;
+		float a = baseAngle + offset;
+		float r = RandomRange(4.5f, 5.5f);
+		Vector3 pos(center.x + sinf(a) * r, 0.0f, center.z + cosf(a) * r);
+		Minion::Spawn(pos, a + XM_PI);
+	}
+
+	EffectManager* effects = EffectManager::Get();
+	if (effects)
+	{
+		Vector3 tip = FromXM(m_Model.GetBladeTip());
+		effects->SpawnColoredFlash(tip, 2.6f, XMFLOAT3(0.70f, 0.30f, 1.0f), 0.4f);
+		effects->SpawnSparks(tip, Vector3(0.0f, 1.0f, 0.0f), 30, SparkStyle::Void, 1.1f);
+	}
+	BattleSound::PlayGlobal(BattleSe::Ultimate, 1.3f, 0.6f);
+	Camera* camera = Manager::GetGameObject<Camera>();
+	if (camera) camera->AddShake(0.15f, 0.25f);
+	BattleHud::ShowNotice("虚無の兵が現れた", 1.2f);
+}
+
+float Boss::GetRegenRate() const
+{
+	if (!IsRegenerating()) return 0.0f;
+	return kRegenBase + kRegenPerMinion * (float)Minion::CountAlive();
+}
+
+void Boss::UpdateRegen(float dt)
+{
+	if (!IsRegenerating() || dt <= 0.0f || !Battle::IsFighting()) return;
+
+	float rate = GetRegenRate();
+	float before = m_Hp;
+	m_Hp += rate * dt;
+	if (m_Hp > m_MaxHp) m_Hp = m_MaxHp;
+	m_RegenAccum += m_Hp - before;
+
+	EffectManager* effects = EffectManager::Get();
+
+	// 1秒ごとに「+N」を出す
+	m_RegenNumberTimer -= dt;
+	if (m_RegenNumberTimer <= 0.0f)
+	{
+		m_RegenNumberTimer = 1.0f;
+		int amount = (int)(m_RegenAccum + 0.5f);
+		m_RegenAccum = 0.0f;
+		if (effects && amount > 0) effects->SpawnHealNumber(FromXM(m_Model.GetHeadPosition()) + Vector3(0.0f, 0.6f, 0.0f), amount);
+	}
+
+	// 体から緑の光が立ちのぼる(雑魚が多いほど多い)
+	m_RegenFxTimer -= dt;
+	if (m_RegenFxTimer <= 0.0f)
+	{
+		m_RegenFxTimer = 0.20f / (1.0f + 0.5f * (float)Minion::CountAlive());
+		if (effects) effects->SpawnEmbers(FromXM(m_Model.GetChestPosition()), 1, 1.0f, SparkStyle::Heal);
+	}
+}
+
+// ---------------------------------------------------------------------------
+// オープニングの演技(OpeningDirectorが段階と時間を指定する)
+// ---------------------------------------------------------------------------
+BlockPose Boss::BuildOpeningPose() const
+{
+	float t = m_OpTime;
+	switch ((OpeningPose)m_OpPose)
+	{
+	case OpeningPose::Dormant:
+	{
+		// うなだれて眠る: 頭を深く垂れ、ゆっくりした呼吸だけ
+		BlockPose p = PlantedPose();
+		p.head.x += 0.45f;
+		p.body.x += 0.12f + sinf(m_Time * 0.8f) * 0.015f;
+		p.bodyY -= 0.04f;
+		return p;
+	}
+	case OpeningPose::Awaken:
+	{
+		BlockPose sleep = PlantedPose();
+		sleep.head.x += 0.45f;
+		sleep.body.x += 0.12f;
+		sleep.bodyY -= 0.04f;
+		BlockPose awake = PlantedPose();
+		awake.head.x -= 0.10f; // 少し顔を上げてこちらを見る
+		return BlockPose::Lerp(sleep, awake, SmoothStep01((t - 0.15f) / 1.1f));
+	}
+	case OpeningPose::Rise:
+	{
+		// 柄を握り直し(0～0.5) → 一気に引き抜いて構える(0.5～1.1)
+		BlockPose grip = PlantedPose();
+		grip.body.x += 0.15f;
+		grip.bodyY -= 0.10f;
+		BlockPose lift = BlockPose::Lerp(PlantedPose(), OverheadRaise(), 0.45f);
+		if (t < 0.5f) return BlockPose::Lerp(PlantedPose(), grip, SmoothStep01(t / 0.5f));
+		if (t < 0.8f) return BlockPose::Lerp(grip, lift, EaseOutCubic((t - 0.5f) / 0.3f));
+		return BlockPose::Lerp(lift, StancePose(), SmoothStep01((t - 0.8f) / 0.5f));
+	}
+	case OpeningPose::Roar:
+	{
+		if (t < 0.35f) return BlockPose::Lerp(StancePose(), CrouchPose(), SmoothStep01(t / 0.35f));
+		BlockPose roar = RoarPose();
+		roar.body.z += sinf(m_Time * 40.0f) * 0.02f;
+		return BlockPose::Lerp(CrouchPose(), roar, EaseOutCubic((t - 0.35f) / 0.2f));
+	}
+	case OpeningPose::Leap:
+		return BlockPose::Lerp(CrouchPose(), OverheadHold(), EaseOutCubic(t / 0.35f));
+	case OpeningPose::Slam:
+		return BlockPose::Lerp(OverheadHold(), OverheadSlam(), EaseOutCubic(t / 0.12f));
+	default:
+		break;
+	}
+	return StancePose();
+}
+
+// ---------------------------------------------------------------------------
+// 個体の設定
+// ---------------------------------------------------------------------------
+void Boss::SetVariant(Variant variant)
+{
+	m_Variant = variant;
+	const BossProfile& pr = ProfileOf(variant);
+	m_MaxHp = pr.hp;
+	m_Hp = pr.hp;
+	m_MaxBreak = pr.breakMax;
+	m_Break = pr.breakMax;
+	m_DrawScale = pr.scale;
+	m_Model.SetStyle(MakeVariantStyle(variant));
+	m_Model.SetTransform(XMFLOAT3(m_Position.x, m_Position.y, m_Position.z), m_Yaw, m_DrawScale);
+	m_Model.UpdateMatrices();
+}
+
+const char* Boss::GetName() const
+{
+	const BossProfile& pr = ProfileOf(m_Variant);
+	return m_Phase2 ? pr.rageName : pr.name;
+}
+
+float Boss::AttackSpeed() const
+{
+	return ProfileOf(m_Variant).attackSpeed * (m_Phase2 ? kPhase2Speed : 1.0f);
+}
+
+float Boss::MoveSpeedScale() const
+{
+	return ProfileOf(m_Variant).moveSpeed * (m_Phase2 ? kPhase2MoveSpeed : 1.0f);
+}
+
+float Boss::CooldownScale() const
+{
+	return ProfileOf(m_Variant).cooldown * (m_Phase2 ? 0.6f : 1.0f);
+}
+
+float Boss::DamageScale() const
+{
+	return ProfileOf(m_Variant).damageScale;
 }

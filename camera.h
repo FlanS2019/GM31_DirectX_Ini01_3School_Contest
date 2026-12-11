@@ -19,6 +19,8 @@ public:
 	{
 		Battle,
 		Orbit,
+		Showcase, // DREADBLADE: タイトル画面。決めた構図から左右にゆっくりスライドするだけ
+		Script,   // DREADBLADE: オープニング。位置と注視点を毎フレーム外から指定(カット割りで瞬時に切り替わる)
 	};
 
 protected:
@@ -48,6 +50,26 @@ private:
 	float m_OrbitSpeed = 0.08f;
 	float m_OrbitAngle = 0.0f;
 
+	// Showcase(タイトル画面)
+	Vector3 m_ShowPosition{ 0, 0, 0 };
+	Vector3 m_ShowTarget{ 0, 0, 0 };
+	Vector3 m_ShowSway{ 0, 0, 0 };   // 左右(と上下)に揺れる幅
+	float m_ShowPeriod = 24.0f;      // 一往復の秒数
+	float m_ShowTime = 0.0f;
+	static const int kMaxPathPoints = 8;
+	Vector3 m_ShowPath[kMaxPathPoints];  // Showcaseの移動経路(閉じたCatmull-Rom曲線の制御点)
+	int m_ShowPathCount = 0;
+	// Showcase中に一時的に別の構図へ寄せる(タイトルの覚醒演出)。weight=0で通常の経路
+	Vector3 m_OverridePosition{ 0, 0, 0 };
+	Vector3 m_OverrideTarget{ 0, 0, 0 };
+	float m_OverrideWeight = 0.0f;
+	float m_OverrideFov = 0.0f;
+
+	// Script(オープニング)
+	Vector3 m_ScriptPosition{ 0, 0, -10 };
+	Vector3 m_ScriptTarget{ 0, 0, 0 };
+	float m_ScriptFov = 0.0f;  // 画角の追加分(ラジアン。マイナスで望遠)
+
 	// 特殊カメラ(仕様書13.3: 必殺技など特別な瞬間だけ切り替える)
 	int m_Cinematic = 0;
 
@@ -60,6 +82,7 @@ private:
 
 	void UpdateBattle(float dt);
 	void UpdateOrbit(float dt);
+	void UpdateShowcase(float dt);
 	void UpdateEffects(float dt);
 	Vector3 ResolvePillarCollision(const Vector3& focus, const Vector3& desired) const;
 
@@ -73,6 +96,24 @@ public:
 
 	void SetMode(Mode mode) { m_Mode = mode; m_Initialized = false; }
 	Mode GetMode() const { return m_Mode; }
+	void SetScriptView(const Vector3& position, const Vector3& target, float fovOffset = 0.0f)
+	{
+		m_ScriptPosition = position; m_ScriptTarget = target; m_ScriptFov = fovOffset;
+	}
+	// 決めの構図から、閉じたCatmull-Rom曲線(制御点はpositionからのずれ)に沿ってゆっくり動く
+	void SetShowcasePath(const Vector3* offsets, int count)
+	{
+		m_ShowPathCount = (count > kMaxPathPoints) ? kMaxPathPoints : count;
+		for (int i = 0; i < m_ShowPathCount; i++) m_ShowPath[i] = offsets[i];
+	}
+	void SetShowcaseOverride(const Vector3& position, const Vector3& target, float weight, float fovOffset)
+	{
+		m_OverridePosition = position; m_OverrideTarget = target; m_OverrideWeight = weight; m_OverrideFov = fovOffset;
+	}
+	void SetShowcase(const Vector3& position, const Vector3& target, const Vector3& sway, float period)
+	{
+		m_ShowPosition = position; m_ShowTarget = target; m_ShowSway = sway; m_ShowPeriod = period;
+	}
 	void SetOrbit(const Vector3& center, float radius, float height, float speed)
 	{
 		m_OrbitCenter = center; m_OrbitRadius = radius; m_OrbitHeight = height; m_OrbitSpeed = speed;

@@ -5,6 +5,7 @@
 #include "manager.h"
 #include "Input.h"
 #include "title.h"
+#include "opening.h"
 
 namespace
 {
@@ -72,6 +73,6 @@ void SplashLogo::Update()
 	if (m_Timer >= kTotal)
 	{
 		m_ChangedScene = true;
-		Manager::ChangeScene<Title>();
+		Manager::ChangeScene<Opening>(); // DREADBLADE: 起動ロゴ → オープニング → タイトル
 	}
 }

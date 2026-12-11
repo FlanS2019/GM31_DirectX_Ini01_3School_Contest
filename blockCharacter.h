@@ -58,6 +58,20 @@ struct BlockStyle
 	float bladeLength = 1.35f;
 	float bladeWidth = 0.20f;
 	float bladeThickness = 0.05f;
+
+	// DREADBLADE: 中ボスの見た目の違い
+	bool dualBlade = false;  // 左手にも同じ剣を持つ(双刃の執行者)
+	bool shield = false;     // 左腕に大盾(守門兵)
+	XMFLOAT4 shieldColor{ 0.30f, 0.26f, 0.22f, 1.0f };
+	XMFLOAT4 shieldTrim{ 0.60f, 0.45f, 0.20f, 1.0f };
+	XMFLOAT3 shieldEmission{ 0.0f, 0.0f, 0.0f };
+
+	// DREADBLADE: 覚醒(最終形態)。0=通常 → 1=黒鉄の鎧。鎧の亀裂から赤い光が漏れる
+	//   awaken が大きくなるほど、胸から腕・脚へ亀裂が広がる(BlockCharacter::MakeAwakenedStyle()で作る)
+	float awaken = 0.0f;
+	XMFLOAT4 crackColor{ 1.0f, 0.32f, 0.10f, 1.0f };
+	XMFLOAT3 crackEmission{ 0.0f, 0.0f, 0.0f };
+	bool sweptHorns = false; // 兜の角を後ろへ流す(覚醒したプレイヤー用。ボスの横に張り出す角と区別)
 };
 
 class BlockCharacter
@@ -81,11 +95,13 @@ private:
 	XMFLOAT4X4 m_LegLFrame;
 	XMFLOAT4X4 m_LegRFrame;
 	XMFLOAT4X4 m_WeaponFrame;
+	XMFLOAT4X4 m_WeaponLFrame; // 左手の剣(dualBladeの時だけ使う)
 
 	XMFLOAT3 m_BladeBase{};
 	XMFLOAT3 m_BladeTip{};
 
 	void DrawPart(const XMFLOAT4X4& frame, const XMFLOAT3& offset, const XMFLOAT3& size, const XMFLOAT4& color, const XMFLOAT3& emission) const;
+	void DrawWeapon(const XMFLOAT4X4& frame, const XMFLOAT3& flash) const;
 
 public:
 	// 寸法(scale=1.0の時。Minecraft風の比率、身長およそ1.95)
@@ -99,6 +115,10 @@ public:
 	static constexpr float kArmWidth = 0.22f;
 
 	void SetStyle(const BlockStyle& style) { m_Style = style; }
+
+	// DREADBLADE: 通常の見た目 base を、覚醒の度合い k(0..1) で黒鉄の最終形態へ寄せた見た目を返す。
+	//   pulse(0..1)は亀裂の光の脈動。タイトル画面の覚醒演出で使い、後でラスボス戦でも同じ見た目を使う
+	static BlockStyle MakeAwakenedStyle(const BlockStyle& base, float k, float pulse);
 	const BlockStyle& GetStyle() const { return m_Style; }
 
 	void SetTransform(const XMFLOAT3& position, float yaw, float scale);
@@ -114,11 +134,16 @@ public:
 	// 残像用: 全パーツを1色(半透明)で描く(仕様書7章「残像」)
 	void DrawGhost(const XMFLOAT4& color) const;
 
+	// DREADBLADE: シャドウ行列で床へ投影した影を、全パーツ1色で描く(ステンシルシャドウ用)
+	void DrawShadow(const XMMATRIX& shadowMatrix, const XMFLOAT4& color) const;
+
 	XMFLOAT3 GetBladeBase() const { return m_BladeBase; }
 	XMFLOAT3 GetBladeTip() const { return m_BladeTip; }
 	float GetBladeRadius() const { return (m_Style.bladeWidth * 0.5f) * m_Scale; }
 
 	XMFLOAT3 GetHeadPosition() const;
 	XMFLOAT3 GetChestPosition() const;
+	// 胴体のローカル座標(腰が原点、+Yが上、+Zが前)をワールド座標へ(マントを背中に留める位置などに使う)
+	XMFLOAT3 GetBodyPoint(const XMFLOAT3& local) const;
 	float GetHeight() const { return (kLegLength + kBodyHeight + kHeadSize) * m_Scale; }
 };

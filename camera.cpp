@@ -57,6 +57,16 @@ void Camera::Update()
 	{
 		UpdateOrbit(dt);
 	}
+	else if (m_Mode == Mode::Showcase)
+	{
+		UpdateShowcase(dt);
+	}
+	else if (m_Mode == Mode::Script)
+	{
+		// カット割りなので補間しない(指定された位置へ瞬時に)
+		m_SmoothPosition = m_ScriptPosition;
+		m_SmoothTarget = m_ScriptTarget;
+	}
 	else
 	{
 		UpdateBattle(dt);
@@ -85,6 +95,57 @@ void Camera::UpdateOrbit(float dt)
 	m_SmoothTarget = Lerp(m_SmoothTarget, target, ExpLerpFactor(3.0f, dt));
 }
 
+void Camera::UpdateShowcase(float dt)
+{
+	// 画面酔いしないよう、数十秒かけて左右に少しスライドするだけ(注視点はほぼ固定)
+	m_ShowTime += dt;
+	float period = (m_ShowPeriod > 1.0f) ? m_ShowPeriod : 1.0f;
+	float s = sinf(m_ShowTime / period * XM_2PI);
+	float c = sinf(m_ShowTime / period * XM_2PI * 0.5f + 0.7f);
+
+	Vector3 desired = m_ShowPosition + Vector3(m_ShowSway.x * s, m_ShowSway.y * c, m_ShowSway.z * s);
+	Vector3 target = m_ShowTarget + Vector3(m_ShowSway.x * s * 0.25f, 0.0f, 0.0f);
+
+	if (m_ShowPathCount >= 4)
+	{
+		// パラメトリック曲線: 閉じたCatmull-Romスプライン
+		//   P(t) = 0.5 * (2P1 + (-P0+P2)t + (2P0-5P1+4P2-P3)t^2 + (-P0+3P1-3P2+P3)t^3)
+		float u = fmodf(m_ShowTime / period, 1.0f) * (float)m_ShowPathCount;
+		int i1 = (int)u;
+		float t = u - (float)i1;
+		int n = m_ShowPathCount;
+		const Vector3& p0 = m_ShowPath[(i1 + n - 1) % n];
+		const Vector3& p1 = m_ShowPath[i1 % n];
+		const Vector3& p2 = m_ShowPath[(i1 + 1) % n];
+		const Vector3& p3 = m_ShowPath[(i1 + 2) % n];
+		float t2 = t * t;
+		float t3 = t2 * t;
+		Vector3 offset = (p1 * 2.0f + (p2 - p0) * t + (p0 * 2.0f - p1 * 5.0f + p2 * 4.0f - p3) * t2
+			+ (p1 * 3.0f - p0 - p2 * 3.0f + p3) * t3) * 0.5f;
+		desired = m_ShowPosition + offset;
+		target = m_ShowTarget + Vector3(offset.x * 0.3f, offset.y * 0.2f, 0.0f);
+	}
+
+	// 覚醒演出などで一時的に別の構図へ寄せる(寄せている間は追従も速くする)
+	float w = m_OverrideWeight;
+	if (w > 0.0f)
+	{
+		desired = Lerp(desired, m_OverridePosition, w);
+		target = Lerp(target, m_OverrideTarget, w);
+	}
+
+	if (!m_Initialized)
+	{
+		m_SmoothPosition = desired;
+		m_SmoothTarget = target;
+		m_Initialized = true;
+	}
+
+	float follow = 2.0f + 5.0f * w;
+	m_SmoothPosition = Lerp(m_SmoothPosition, desired, ExpLerpFactor(follow, dt));
+	m_SmoothTarget = Lerp(m_SmoothTarget, target, ExpLerpFactor(follow, dt));
+}
+
 void Camera::UpdateBattle(float dt)
 {
 	Player* player = Manager::GetGameObject<Player>();
@@ -102,7 +163,8 @@ void Camera::UpdateBattle(float dt)
 	float mdx = Input::GetMouseDeltaX();
 	float mdy = Input::GetMouseDeltaY();
 
-	m_Pitch += (GameSettings::GetInvertY() ? -mdy : mdy) * sensitivity;
+	// マウスを上へ動かすとカメラが上から見下ろす向き(既定)。設定の「上下反転」ONで逆になる
+	m_Pitch += (GameSettings::GetInvertY() ? mdy : -mdy) * sensitivity;
 	m_Pitch = Combat::Clamp(m_Pitch, kPitchMin, kPitchMax);
 
 	Vector3 p = player->GetPosition();
@@ -281,7 +343,8 @@ Vector3 Camera::GetFlatRight() const
 void Camera::Draw()
 {
 	XMMATRIX projection = XMMatrixPerspectiveFovLH
-	(kFovY + m_FovOffset, (float)SCREEN_WIDTH / (float)SCREEN_HEIGHT, kNearClip, kFarClip);
+	(kFovY + m_FovOffset + ((m_Mode == Mode::Script) ? m_ScriptFov : 0.0f) + ((m_Mode == Mode::Showcase) ? m_OverrideFov * m_OverrideWeight : 0.0f),
+		(float)SCREEN_WIDTH / (float)SCREEN_HEIGHT, kNearClip, kFarClip);
 
 	m_ProjectionMatrix = projection;
 	Renderer::SetProjectionMatrix(projection);

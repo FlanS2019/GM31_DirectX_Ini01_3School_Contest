@@ -5,7 +5,7 @@
 #include <thread>
 
 const wchar_t* CLASS_NAME = L"AppClass";
-const wchar_t* WINDOW_NAME = L"BLOCK BREAKER";
+const wchar_t* WINDOW_NAME = L"DREADBLADE: OATH OF RUIN";
 
 LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 

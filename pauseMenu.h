@@ -16,6 +16,7 @@ public:
 private:
 	State m_State = State::Closed;
 	int m_Selected = 0;
+	static bool s_Blocked; // DREADBLADE: 町の会話・店の間はEscで開かない(店を閉じるEscと重なるため)
 
 	void Open();
 	void Close();
@@ -29,6 +30,7 @@ public:
 	bool UpdatesWhilePaused() const override { return true; }
 
 	bool IsOpen() const { return m_State != State::Closed; }
+	static void SetBlocked(bool blocked) { s_Blocked = blocked; }
 
 	void DrawUI();
 };

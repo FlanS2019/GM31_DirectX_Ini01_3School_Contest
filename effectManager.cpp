@@ -8,9 +8,12 @@
 #include "combat.h"
 #include "Player.h"
 #include "boss.h"
+#include "minion.h"
 #include <cmath>
 
 using namespace Combat;
+
+bool EffectManager::s_BlobShadows = true;
 
 namespace
 {
@@ -348,6 +351,20 @@ void EffectManager::SpawnDangerRing(const Vector3& center, float speed, float ma
 	m_Rings.push_back(r);
 }
 
+void EffectManager::SpawnTargetMarker(const Vector3& center, float radius, float life, const XMFLOAT3& color)
+{
+	Ring r;
+	r.center = Vector3(center.x, 0.07f, center.z);
+	r.maxRadius = radius;
+	r.speed = 0.0f;
+	r.maxLife = (life > 0.05f) ? life : 0.05f;
+	r.life = r.maxLife;
+	r.color = color;
+	r.linear = false;
+	r.marker = true;
+	m_Rings.push_back(r);
+}
+
 void EffectManager::SpawnAfterImage(const BlockCharacter& model, const XMFLOAT3& color, float life)
 {
 	if (m_AfterImages.size() >= 24) return;
@@ -402,7 +419,51 @@ void EffectManager::SpawnDebris(const Vector3& position, int count, float power)
 		d.life = d.maxLife;
 		float g = RandomRange(0.30f, 0.48f);
 		d.color = XMFLOAT4(g, g * 0.97f, g * 0.95f, 1.0f);
+		d.emission = XMFLOAT3(0.0f, 0.0f, 0.0f);
+		d.gravity = 1.0f;
 		m_Debris.push_back(d);
+	}
+}
+
+void EffectManager::SpawnColoredDebris(const Vector3& position, int count, float power, const XMFLOAT4& color, const XMFLOAT3& emission, float gravity)
+{
+	for (int i = 0; i < count && (int)m_Debris.size() < kMaxDebris; i++)
+	{
+		Vector3 dir = RandomUnit();
+		if (gravity > 0.0f) dir.y = fabsf(dir.y) + 0.3f;
+
+		Debris d;
+		d.position = position + dir * 0.2f;
+		d.velocity = dir * (RandomRange(3.0f, 8.0f) * power);
+		d.rotation = Vector3(RandomRange(0.0f, XM_2PI), RandomRange(0.0f, XM_2PI), RandomRange(0.0f, XM_2PI));
+		d.spin = Vector3(RandomRange(-10.0f, 10.0f), RandomRange(-10.0f, 10.0f), RandomRange(-10.0f, 10.0f));
+		d.size = RandomRange(0.10f, 0.26f);
+		d.maxLife = RandomRange(0.8f, 1.5f);
+		d.life = d.maxLife;
+		float k = RandomRange(0.8f, 1.15f);
+		d.color = XMFLOAT4(color.x * k, color.y * k, color.z * k, 1.0f);
+		d.emission = emission;
+		d.gravity = gravity;
+		m_Debris.push_back(d);
+	}
+}
+
+void EffectManager::SpawnStream(const Vector3& from, const Vector3& to, int count, SparkStyle style, float travelTime)
+{
+	if (travelTime < 0.05f) travelTime = 0.05f;
+	for (int i = 0; i < count && (int)m_Sparks.size() < kMaxSparks; i++)
+	{
+		Spark s;
+		s.maxLife = travelTime * RandomRange(0.9f, 1.1f);
+		s.life = s.maxLife;
+		s.position = from + RandomUnit() * 0.15f;
+		s.velocity = (to - s.position) * (1.0f / s.maxLife);
+		s.width = RandomRange(0.035f, 0.06f);
+		s.lengthScale = RandomRange(1.2f, 2.0f);
+		s.style = style;
+		s.gravity = 0.0f;
+		s.drag = 0.0f;
+		m_Sparks.push_back(s);
 	}
 }
 
@@ -431,6 +492,19 @@ void EffectManager::SpawnDamageNumber(const Vector3& position, int value, bool h
 	n.maxLife = 0.9f;
 	n.life = n.maxLife;
 	n.heavy = heavy;
+	n.heal = false;
+	m_DamageNumbers.push_back(n);
+}
+
+void EffectManager::SpawnHealNumber(const Vector3& position, int value)
+{
+	DamageNumber n;
+	n.position = position + Vector3(RandomRange(-0.5f, 0.5f), 0.0f, RandomRange(-0.5f, 0.5f));
+	n.value = value;
+	n.maxLife = 1.1f;
+	n.life = n.maxLife;
+	n.heavy = false;
+	n.heal = true;
 	m_DamageNumbers.push_back(n);
 }
 
@@ -474,11 +548,12 @@ void EffectManager::Update()
 			m_Debris.pop_back();
 			continue;
 		}
-		d.velocity.y -= 22.0f * dt;
+		d.velocity.y -= 22.0f * d.gravity * dt;
+		if (d.gravity <= 0.0f) d.velocity = d.velocity * (1.0f - Saturate(1.5f * dt));
 		d.position += d.velocity * dt;
 		d.rotation += d.spin * dt;
 		float floorY = d.size * 0.5f;
-		if (d.position.y < floorY)
+		if (d.gravity > 0.0f && d.position.y < floorY)
 		{
 			d.position.y = floorY;
 			if (d.velocity.y < 0.0f) d.velocity.y = -d.velocity.y * 0.3f;
@@ -672,7 +747,7 @@ void EffectManager::Draw()
 		XMMATRIX world = XMMatrixScaling(s, s, s)
 			* XMMatrixRotationRollPitchYaw(d.rotation.x, d.rotation.y, d.rotation.z)
 			* XMMatrixTranslation(d.position.x, d.position.y, d.position.z);
-		BlockMesh::Draw(world, d.color);
+		BlockMesh::Draw(world, d.color, d.emission);
 	}
 
 	// ---- ここから先はライティング無し・深度書き込み無し ----
@@ -683,6 +758,7 @@ void EffectManager::Draw()
 	Renderer::SetATCEnable(false); // 通常のアルファブレンド
 
 	// ---- 2) 足元の丸影 ----
+	if (s_BlobShadows)
 	{
 		Player* player = Manager::GetGameObject<Player>();
 		if (player)
@@ -694,7 +770,16 @@ void EffectManager::Draw()
 		if (boss)
 		{
 			Vector3 p = boss->GetPosition();
-			DrawDisc(Vector3(p.x, 0.035f, p.z), 1.6f, XMFLOAT4(0.0f, 0.0f, 0.0f, 0.6f));
+			// 跳び上がっている間は影が小さく薄くなる
+			float k = 1.0f - Saturate(boss->GetJumpHeight() / 8.0f) * 0.6f;
+			DrawDisc(Vector3(p.x, p.y + 0.035f, p.z), 1.6f * k, XMFLOAT4(0.0f, 0.0f, 0.0f, 0.6f * k)); // タイトル画面では祭壇の上
+		}
+		std::vector<Minion*> minions = Manager::GetGameObjects<Minion>();
+		for (Minion* m : minions)
+		{
+			if (!m->IsAlive()) continue;
+			Vector3 p = m->GetPosition();
+			DrawDisc(Vector3(p.x, 0.035f, p.z), 0.6f, XMFLOAT4(0.0f, 0.0f, 0.0f, 0.5f));
 		}
 	}
 
@@ -716,6 +801,16 @@ void EffectManager::Draw()
 	for (const Ring& r : m_Rings)
 	{
 		float t = 1.0f - r.life / r.maxLife; // 0→1
+		if (r.marker)
+		{
+			// 着地点の予告: 外側から縮んでくるリング + 範囲を示す点滅リング
+			float closing = r.maxRadius * (1.0f + 1.6f * (1.0f - t) * (1.0f - t));
+			float blink = 0.55f + 0.45f * sinf(t * 40.0f);
+			DrawRing(r.center, closing, XMFLOAT4(r.color.x, r.color.y, r.color.z, 0.9f), true);
+			DrawRing(r.center, r.maxRadius, XMFLOAT4(r.color.x, r.color.y, r.color.z, 1.2f * blink), true);
+			DrawRing(r.center, r.maxRadius * 0.98f, XMFLOAT4(r.color.x, r.color.y, r.color.z, 0.25f * blink), false);
+			continue;
+		}
 		if (r.linear)
 		{
 			// 一定速度で広がる(当たり判定と同じ位置)。消える直前まではっきり見せる
@@ -771,6 +866,16 @@ void EffectManager::Draw()
 			hot = XMFLOAT3(1.0f, 0.90f, 0.90f);
 			mid = XMFLOAT3(1.0f, 0.30f, 0.20f);
 			cold = XMFLOAT3(0.60f, 0.05f, 0.05f);
+			break;
+		case SparkStyle::Heal:
+			hot = XMFLOAT3(0.90f, 1.0f, 0.90f);
+			mid = XMFLOAT3(0.30f, 1.0f, 0.45f);
+			cold = XMFLOAT3(0.05f, 0.55f, 0.15f);
+			break;
+		case SparkStyle::Void:
+			hot = XMFLOAT3(1.0f, 0.90f, 1.0f);
+			mid = XMFLOAT3(0.75f, 0.35f, 1.0f);
+			cold = XMFLOAT3(0.35f, 0.05f, 0.65f);
 			break;
 		default:
 			break;

@@ -54,7 +54,10 @@ public:
 	static bool FileExists(const char* path);
 };
 
-// 戦闘BGM(ループ)。専用ファイル(audio\BGM\battle.mp3)が無ければ既存のBGMで代用。
+// 戦闘BGM(ループ)。ステージごとに曲を変える(audio\BGM\ のフリーBGM):
+//   STAGE1 = stage1.mp3「運命の果てに」 / STAGE2 = stage2.mp3「降臨せし破滅の象徴」
+//   STAGE3 = stage3.mp3「終焉の果てに見る夢」(ステージ追加時に使う) / FINAL = final_boss.mp3「Bound to Fate」
+//   曲が無ければ battle.mp3 → bgm.wav で代用
 class BattleBgm : public GameObject
 {
 private:

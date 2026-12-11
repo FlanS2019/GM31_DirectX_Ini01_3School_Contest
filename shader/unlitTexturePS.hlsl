@@ -20,6 +20,12 @@ void main(in PS_IN In, out float4 outDiffuse : SV_Target)
         baseColor = In.Diffuse;
     }
 
+    // 葉っぱ・草花などの切り抜き(Material.Dummy.x = しきい値。0 なら切り抜かない)
+    if (Material.Dummy.x > 0.0 && baseColor.a < Material.Dummy.x)
+    {
+        discard;
+    }
+
     if (!Light.Enable)
     {
         outDiffuse = float4(baseColor.rgb + Material.Emission.rgb, baseColor.a);
