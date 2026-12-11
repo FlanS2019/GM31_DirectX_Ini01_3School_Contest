@@ -6,6 +6,8 @@
 //  - AddShake()でカメラ振動、AddFovKick()で一瞬のズーム(強攻撃の重さ)。
 // manager.cpp が Camera::kFovY / kFarClip / GetForward() / Draw() を使うので名前は維持。
 #pragma once
+
+#include <vector>
 #include "gameObject.h"
 
 class Camera : public GameObject
@@ -14,6 +16,13 @@ public:
 	static constexpr float kFovY = 1.0f;     // 縦の視野角(ラジアン)
 	static constexpr float kNearClip = 0.1f;
 	static constexpr float kFarClip = 160.0f;
+
+	// カメラが入り込めない箱(町の家・外周の壁など)。注視点からカメラまでの間にあれば手前へ寄せる
+	struct Blocker { float minX, minY, minZ, maxX, maxY, maxZ; };
+	static void SetBlockers(const std::vector<Blocker>* blockers) { s_Blockers = blockers; }
+	// 描画する一番遠い距離(町・草原・森は広いので遠くまで。場所を出る時に kFarClip へ戻す)
+	static void SetFarClip(float farClip) { s_FarClip = farClip; }
+	static float GetFarClip() { return s_FarClip; }
 
 	enum class Mode
 	{
@@ -42,6 +51,7 @@ private:
 	Vector3 m_SmoothPosition{ 0, 0, 0 };
 	Vector3 m_SmoothTarget{ 0, 0, 0 };
 	bool m_Initialized = false;
+	float m_DistanceScale = 1.0f;
 
 	// Orbit
 	Vector3 m_OrbitCenter{ 0, 0, 0 };
@@ -85,6 +95,9 @@ private:
 	void UpdateShowcase(float dt);
 	void UpdateEffects(float dt);
 	Vector3 ResolvePillarCollision(const Vector3& focus, const Vector3& desired) const;
+	static Vector3 ResolveBlockers(const Vector3& focus, const Vector3& desired);
+	static const std::vector<Blocker>* s_Blockers;
+	static float s_FarClip;
 
 public:
 	void Init() override;
@@ -120,6 +133,10 @@ public:
 	}
 
 	void SetLockOn(bool lockOn) { m_LockOn = lockOn; }
+	// 後ろから見る向き(場所を移動した直後に、プレイヤーの背中側へ置く)
+	void SetFollowYaw(float yaw) { m_Yaw = yaw; m_Initialized = false; }
+	// カメラの距離の倍率(家の中は近くから)
+	void SetDistanceScale(float scale) { m_DistanceScale = scale; }
 	bool IsLockOn() const { return m_LockOn; }
 
 	// 0=通常 / 1=必殺技の溜め(プレイヤーを正面から寄りで映す) / 2=必殺技の連撃(近めの戦闘カメラ)

@@ -14,6 +14,7 @@
 #include "battle.h"
 #include "light.h"
 #include "minion.h"
+#include "goblin.h"
 #include "progress.h"
 #include <cmath>
 #include <cstdio>
@@ -498,8 +499,9 @@ void Player::Update()
 	bool guardHeld = canFight && Input::GetKeyPress(VK_SHIFT);
 	bool guardPressed = canFight && Input::GetKeyTrigger(VK_SHIFT);
 	Vector3 moveInput = canInput ? ReadMoveInput() : Vector3(0.0f, 0.0f, 0.0f);
-	m_InSkill = canFight && Input::GetKeyTrigger('Q');
-	m_InUlt = canFight && Input::GetKeyTrigger('R');
+	// 武器スキル・必殺技はボス戦用(町の外では出さない)
+	m_InSkill = canFight && !m_FieldMode && Input::GetKeyTrigger('Q');
+	m_InUlt = canFight && !m_FieldMode && Input::GetKeyTrigger('R');
 	// 回復薬(F)。動ける状態の時だけ
 	if (canFight && Input::GetKeyTrigger('F') && (m_State == State::Move || m_State == State::Guard)) TryUsePotion();
 
@@ -560,9 +562,9 @@ void Player::Update()
 	m_Position += (m_Velocity + m_Push) * dt;
 	m_Push = m_Push * (1.0f - Saturate(6.0f * dt));
 	m_Position.y = 0.0f;
-	if (m_TownMode)
+	if (m_TownMode || m_FieldMode)
 	{
-		// 町: 建物・柵の箱から押し出す(円と箱の当たり)
+		// 町・町の外: 建物・柵・木の箱から押し出す(円と箱の当たり)
 		if (s_Colliders)
 		{
 			for (const Collider& c : *s_Colliders)
@@ -1036,6 +1038,68 @@ void Player::TryHit(const AttackData& a)
 			}
 		}
 	}
+
+	// 町の外のゴブリン
+	std::vector<Goblin*> goblins = Manager::GetGameObjects<Goblin>();
+	for (Goblin* g : goblins)
+	{
+		if (!g->CanBeHit()) continue;
+		Vector3 capA, capB;
+		float capR;
+		g->GetHurtCapsule(capA, capB, capR);
+		for (int i = 1; i <= steps; i++)
+		{
+			float s = (float)i / (float)steps;
+			Vector3 b = m_HasPrevBlade ? m_PrevBladeBase + (base - m_PrevBladeBase) * s : base;
+			Vector3 tp = m_HasPrevBlade ? m_PrevBladeTip + (tip - m_PrevBladeTip) * s : tip;
+
+			Vector3 hitPoint;
+			if (BladeVsCapsule(b, tp, bladeR, capA, capB, capR, hitPoint))
+			{
+				ApplyHitGoblin(a, g, hitPoint);
+				break;
+			}
+		}
+	}
+}
+
+void Player::ApplyHitGoblin(const AttackData& a, Goblin* goblin, const Vector3& hitPoint)
+{
+	if (!goblin) return;
+
+	Vector3 gp = goblin->GetPosition();
+	Vector3 dir(gp.x - m_Position.x, 0.0f, gp.z - m_Position.z);
+	if (dir.length() < 0.001f) dir = Vector3(sinf(m_Yaw), 0.0f, cosf(m_Yaw));
+	dir.normalize();
+
+	float damage = kPlayerBaseAttack * a.damageMul * Progress::GetEquippedInfo().damage * RandomRange(0.95f, 1.05f);
+	bool counter = (m_CounterTimer > 0.0f);
+	if (counter) damage *= 1.5f;
+	if (m_WitchActive) damage *= kWitchDamageBonus;
+
+	HitInfo info;
+	info.damage = damage;
+	info.knockback = a.knockback;
+	info.direction = dir;
+	info.point = hitPoint;
+	info.hitId = m_AttackHitId;
+	info.heavy = a.heavy;
+	if (!goblin->TakeHit(info)) return;
+	if (counter) m_CounterTimer = 0.0f;
+
+	GameTime::HitStop(a.hitStop * 0.6f, a.heavy ? 0.0f : 0.05f);
+	Camera* camera = Manager::GetGameObject<Camera>();
+	if (camera) camera->AddShake(a.shake * 0.6f, a.shakeTime);
+
+	EffectManager* effects = EffectManager::Get();
+	if (effects)
+	{
+		effects->SpawnHitSparks(hitPoint, dir, a.sparkCount / 2 + 4, a.heavy);
+		effects->SpawnImpactFlash(hitPoint, a.heavy ? 1.2f : 0.85f, a.heavy);
+		effects->SpawnDamageNumber(hitPoint + Vector3(0.0f, 0.4f, 0.0f), (int)(damage + 0.5f), a.heavy);
+	}
+	BattleSound::PlayGlobal(a.heavy ? BattleSe::HitHeavy : BattleSe::Hit, RandomRange(1.2f, 1.35f), 0.8f);
+	CountHit(damage);
 }
 
 void Player::CountHit(float damage)

@@ -126,6 +126,7 @@ private:
 	// 状態
 	bool m_InputEnabled = true;
 	bool m_TownMode = false;   // 町: 歩く・回避だけ(攻撃・ガード・技は出ない)。建物の当たりで止まる
+	bool m_FieldMode = false;  // 町の外・森・家の中: アリーナの見えない壁ではなく、建物や木の当たりで止まる
 	static const std::vector<Collider>* s_Colliders;
 	bool m_DemoMode = false;   // タイトル画面の飾り(入力も攻撃もしない)
 	bool m_TitleIdle = false;  // タイトル画面の待機モーション(剣を突き立てる→構え直す→肩に担ぐ…)
@@ -166,6 +167,7 @@ private:
 	void TryHit(const AttackData& attack);
 	void ApplyHit(const AttackData& attack, const Vector3& hitPoint, float damageScale);
 	void ApplyHitMinion(const AttackData& attack, Minion* minion, const Vector3& hitPoint, float damageScale);
+	void ApplyHitGoblin(const AttackData& attack, class Goblin* goblin, const Vector3& hitPoint);
 	void CountHit(float damage);
 	void DoImpact(const AttackData& attack);
 	void ResolveBossCollision();
@@ -206,6 +208,9 @@ public:
 
 	void SetDemoMode(bool demo) { m_DemoMode = demo; }
 	void SetTownMode(bool town) { m_TownMode = town; }
+	void SetFieldMode(bool field) { m_FieldMode = field; }
+	bool IsFieldMode() const { return m_FieldMode; }
+	static const std::vector<Collider>* GetColliders() { return s_Colliders; }
 	bool IsTownMode() const { return m_TownMode; }
 	static void SetColliders(const std::vector<Collider>* colliders) { s_Colliders = colliders; }
 	// 回復薬を使う(戦闘中 F キー)。使えたら true

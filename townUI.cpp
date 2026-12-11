@@ -15,6 +15,10 @@
 #include "settingsScreen.h"
 #include "subtitle.h"
 #include "combat.h"
+#include "fieldMap.h"
+#include "loot.h"
+#include "world.h"
+#include "goblin.h"
 #include <cstdio>
 #include <cstring>
 #include <cmath>
@@ -22,6 +26,10 @@
 using namespace Combat;
 
 char TownUI::s_Arrival[96] = {};
+TownUI::ItemNotice TownUI::s_ItemNotices[5] = {};
+char TownUI::s_AreaTitle[64] = {};
+char TownUI::s_AreaSub[96] = {};
+float TownUI::s_AreaTimer = 0.0f;
 
 namespace
 {
@@ -37,10 +45,11 @@ namespace
 		{ kMayor, "頼みがある。町外れの崩れた採掘場に「封印の核」の光が見えた。" },
 		{ kMayor, "核を取り戻せば、ルインの力は弱まるはずだ。……剣は使えるな？" },
 		{ kMayor, "わずかだが支度金だ。道具屋で回復薬を揃えてから、南の門へ行け。" },
+		{ kMayor, "草原を抜けた先の深い森、その一番奥に古い「封印の門」がある。そこから先が採掘場だ。" },
 	};
 	const TownUI::Line kMayorStage1[] =
 	{
-		{ kMayor, "採掘場は南の門の先だ。坑道の奥に、核を守る番人がいるという。" },
+		{ kMayor, "採掘場へは、深い森の奥の「封印の門」をくぐって行く。坑道の奥に、核を守る番人がいるという。" },
 		{ kMayor, "無理はするな。危なくなったら、いつでも戻ってこい。" },
 	};
 	const TownUI::Line kMayorReport2[] =
@@ -62,12 +71,20 @@ namespace
 	};
 	const TownUI::Line kMayorFinal[] =
 	{
-		{ kMayor, "封印の間は南の門の先、遺跡のさらに奥だ。準備を怠るな。" },
+		{ kMayor, "封印の間へも、森の奥の封印の門から行ける。遺跡のさらに奥だ。準備を怠るな。" },
 	};
 
 	const TownUI::Line kGuardWait[] = { { kGuard, "目が覚めたか。町長が会いたがってる。北の館だ。" } };
 	const TownUI::Line kGuardReport[] = { { kGuard, "先に町長へ報告してこい。北の館にいる。" } };
 	const TownUI::Line kGuardEnd[] = { { kGuard, "……静かになったな。ありがとう、剣士さん。" } };
+	const TownUI::Line kGuardDepart[] =
+	{
+		{ kGuard, "行き先は、深い森の一番奥にある「封印の門」の向こうだ。歩いて行けば、森で腕も磨ける。" },
+		{ kGuard, "……急ぐなら、見張りの抜け道で門まで送ってやる。どうする？" },
+	};
+	const TownUI::Line kSealClosed[] = { { "封印の門", "古い石の門。光は消え、固く閉ざされている。" } };
+	const TownUI::Line kSealWait[] = { { "封印の門", "門の奥で、何かが脈打っている。……先に町長の話を聞いた方がよさそうだ。" } };
+	const TownUI::Line kSealReport[] = { { "封印の門", "門の光は弱まっている。一度町へ戻り、町長に報告しよう。" } };
 
 	// 町の人(talkId ごと、物語の段階ごと)
 	const char* kVillagerLines[3][4] =
@@ -179,6 +196,21 @@ void TownUI::SetArrivalMessage(const char* text)
 	sprintf_s(s_Arrival, "%s", text);
 }
 
+void TownUI::PushItemNotice(const char* text)
+{
+	// 古いものを下へずらして、一番上に足す
+	for (int i = 4; i > 0; i--) s_ItemNotices[i] = s_ItemNotices[i - 1];
+	sprintf_s(s_ItemNotices[0].text, "%s", text);
+	s_ItemNotices[0].timer = 3.2f;
+}
+
+void TownUI::ShowAreaTitle(const char* title, const char* sub)
+{
+	sprintf_s(s_AreaTitle, "%s", title ? title : "");
+	sprintf_s(s_AreaSub, "%s", sub ? sub : "");
+	s_AreaTimer = 3.2f;
+}
+
 void TownUI::Init()
 {
 	m_Layer = 10;
@@ -186,10 +218,14 @@ void TownUI::Init()
 	m_Time = 0.0f;
 	m_ModeTime = 0.0f;
 	m_NoticeTimer = 0.0f;
+	m_DeadTimer = 0.0f;
+	m_InteractFocus = -1;
+	m_ExitFocus = -1;
+	for (ItemNotice& n : s_ItemNotices) n.timer = 0.0f;
 	PauseMenu::SetBlocked(false);
 
-	// 初めて町に来た時: ナレーション
-	if (Progress::GetStory() == Progress::Prologue && !Progress::IsMayorHeard(Progress::Prologue))
+	// 初めて町に来た時: ナレーション(町の中だけ)
+	if (Map() && Progress::GetStory() == Progress::Prologue && !Progress::IsMayorHeard(Progress::Prologue))
 	{
 		Subtitle::Show("王国は、正体不明の力「ルイン」に呑まれた。", 3.2f);
 	}
@@ -245,9 +281,24 @@ void TownUI::Update()
 	}
 	Subtitle::Update(dt);
 	Progress::UpdateTimers(dt);
+	for (ItemNotice& n : s_ItemNotices) if (n.timer > 0.0f) n.timer -= dt;
+	if (s_AreaTimer > 0.0f) s_AreaTimer -= dt;
+
+	// 町の外で力尽きたら、町へ運ばれる(持ち物はそのまま)
+	Player* deadCheck = Manager::GetGameObject<Player>();
+	if (deadCheck && deadCheck->IsDead())
+	{
+		m_DeadTimer += dt;
+		if (m_DeadTimer >= 2.8f && !Manager::IsChangingScene())
+		{
+			SetArrivalMessage("力尽きて倒れていたところを、町の人に運ばれた");
+			World::Go(World::TownPlace, 0);
+		}
+		return;
+	}
 
 	// プロローグのナレーションの続き
-	if (Progress::GetStory() == Progress::Prologue && !Progress::IsMayorHeard(Progress::Prologue))
+	if (Map() && Progress::GetStory() == Progress::Prologue && !Progress::IsMayorHeard(Progress::Prologue))
 	{
 		static const char* kNarration[] =
 		{
@@ -272,7 +323,7 @@ void TownUI::Update()
 
 	switch (m_Mode)
 	{
-	case Mode::Free:   UpdateFree(); break;
+	case Mode::Free:   UpdateFree(); if (m_Mode == Mode::Free) FindInteraction(); break;
 	case Mode::Talk:   UpdateTalk(); break;
 	case Mode::Shop:   UpdateShop(); break;
 	case Mode::Depart: UpdateDepart(); break;
@@ -285,6 +336,7 @@ void TownUI::UpdateFree()
 	Player* player = Manager::GetGameObject<Player>();
 	m_Focus = -1;
 	if (!map || !player) return;
+	if (!player->IsTownMode()) return; // 町の外では町の人に話しかけない
 
 	// 一番近い「話しかけられる人」
 	Vector3 p = player->GetPosition();
@@ -308,6 +360,141 @@ void TownUI::UpdateFree()
 	}
 }
 
+void TownUI::FindInteraction()
+{
+	// 話せる人がいなければ、近くの「調べられる物」か「出入口」
+	m_InteractFocus = -1;
+	m_ExitFocus = -1;
+	const PropLayout* layout = FieldMap::GetActiveLayout();
+	Player* player = Manager::GetGameObject<Player>();
+	if (!layout || !player || m_Focus >= 0) return;
+	Vector3 p = player->GetPosition();
+
+	float best = 1e9f;
+	const std::vector<PropLayout::Interact>& items = layout->GetInteracts();
+	for (int i = 0; i < (int)items.size(); i++)
+	{
+		const Loot::Entry* e = Loot::Find(items[i].id);
+		if (!e || !Loot::Prompt(*e, Progress::IsLooted(e->id))) continue;
+		float dx = items[i].position.x - p.x, dz = items[i].position.z - p.z;
+		float d = sqrtf(dx * dx + dz * dz);
+		if (d < items[i].radius && d < best) { best = d; m_InteractFocus = i; }
+	}
+	const std::vector<PropLayout::Exit>& exits = layout->GetExits();
+	for (int i = 0; i < (int)exits.size(); i++)
+	{
+		float dx = exits[i].x - p.x, dz = exits[i].z - p.z;
+		float d = sqrtf(dx * dx + dz * dz);
+		if (d < exits[i].radius && d < best) { best = d; m_ExitFocus = i; m_InteractFocus = -1; }
+	}
+
+	if (!(Input::GetKeyTrigger('E') || Input::GetKeyTrigger(VK_RETURN))) return;
+	if (m_ExitFocus >= 0)
+	{
+		const PropLayout::Exit& e = exits[m_ExitFocus];
+		MenuSound* menuSound = Manager::GetGameObject<MenuSound>();
+		if (menuSound) menuSound->PlayConfirm();
+		if (e.place == World::SealGate)
+		{
+			// 封印の門: 次のボスステージへ(確認を出す)。行ける時期でなければ一言だけ
+			int story = Progress::GetStory();
+			if (story >= Progress::Ending) BeginLines(kSealClosed, 1, After::None);
+			else if (story == Progress::Prologue) BeginLines(kSealWait, 1, After::None);
+			else if (!Progress::CanDepart()) BeginLines(kSealReport, 1, After::None);
+			else if (AnyGoblinFighting())
+			{
+				// 戦っている最中は門をくぐれない(確認の窓の間に殴られないように)
+				ShowNotice("敵に狙われている。先に追い払おう", 2.0f);
+				PlaySoundNg();
+			}
+			else
+			{
+				m_DepartSel = 0;
+				m_DepartFromGate = true;
+				SetMode(Mode::Depart);
+			}
+			return;
+		}
+		World::Go(e.place, e.spawn);
+	}
+	else if (m_InteractFocus >= 0)
+	{
+		Interact(m_InteractFocus);
+	}
+}
+
+bool TownUI::AnyGoblinFighting()
+{
+	std::vector<Goblin*> goblins = Manager::GetGameObjects<Goblin>();
+	for (Goblin* g : goblins)
+	{
+		if (g && g->IsFighting()) return true;
+	}
+	return false;
+}
+
+void TownUI::Interact(int index)
+{
+	const PropLayout* layout = FieldMap::GetActiveLayout();
+	if (!layout || index < 0 || index >= (int)layout->GetInteracts().size()) return;
+	const Loot::Entry* e = Loot::Find(layout->GetInteracts()[index].id);
+	if (!e) return;
+
+	// 読む・見る: 会話の窓で文章を出す(何度でも)
+	if (e->kind == Loot::Kind::Read || e->kind == Loot::Kind::Look)
+	{
+		static std::vector<Line> lines;
+		lines.clear();
+		for (int i = 0; e->lines && e->lines[i]; i++) lines.push_back({ e->name, e->lines[i] });
+		if (!lines.empty()) BeginLines(lines.data(), (int)lines.size(), After::None);
+		MenuSound* menuSound = Manager::GetGameObject<MenuSound>();
+		if (menuSound) menuSound->PlayConfirm();
+		return;
+	}
+
+	// 宝箱・棚: 中身は一度だけ
+	if (Progress::IsLooted(e->id))
+	{
+		ShowNotice("もう何もない", 1.2f);
+		PlaySoundNg();
+		return;
+	}
+	Progress::MarkLooted(e->id);
+	if (e->kind == Loot::Kind::Chest)
+	{
+		FieldMap::OpenChest(e->id);
+		BattleSound::PlayGlobal(BattleSe::Impact, 1.8f, 0.4f);
+	}
+
+	char buf[64];
+	bool any = false;
+	if (e->runes > 0)
+	{
+		Progress::AddRunes(e->runes);
+		sprintf_s(buf, "ルーン +%d", e->runes);
+		PushItemNotice(buf);
+		any = true;
+	}
+	struct { int item; int count; } gifts[2] = { { Progress::Potion, e->potions }, { Progress::HiPotion, e->hiPotions } };
+	for (const auto& g : gifts)
+	{
+		if (g.count <= 0) continue;
+		int room = Progress::kMaxItems - Progress::GetItemCount(g.item);
+		int add = (g.count < room) ? g.count : room;
+		if (add > 0) Progress::AddItem(g.item, add);
+		sprintf_s(buf, "%s ×%d%s", Progress::GetItemInfo(g.item).name, g.count, (add < g.count) ? "(持ちきれない)" : "");
+		PushItemNotice(buf);
+		any = true;
+	}
+	if (e->kind == Loot::Kind::Chest) ShowNotice("宝箱を開けた", 1.6f);
+	else
+	{
+		sprintf_s(buf, any ? "%sを調べた" : "%sには何もなかった", e->name);
+		ShowNotice(buf, 1.6f);
+	}
+	if (any) PlaySoundOk();
+}
+
 void TownUI::StartTalk(const TownMap::Npc& npc)
 {
 	MenuSound* menuSound = Manager::GetGameObject<MenuSound>();
@@ -317,7 +504,7 @@ void TownUI::StartTalk(const TownMap::Npc& npc)
 	switch (npc.role)
 	{
 	case TownMap::Role::Mayor:
-		if (story == Progress::Prologue) BeginLines(kMayorPrologue, 6, After::MayorPrologue);
+		if (story == Progress::Prologue) BeginLines(kMayorPrologue, 7, After::MayorPrologue);
 		else if (story == Progress::ToStage1) BeginLines(kMayorStage1, 2, After::None);
 		else if (story == Progress::ToStage2)
 		{
@@ -341,11 +528,7 @@ void TownUI::StartTalk(const TownMap::Npc& npc)
 		if (story >= Progress::Ending) BeginLines(kGuardEnd, 1, After::None);
 		else if (story == Progress::Prologue) BeginLines(kGuardWait, 1, After::None);
 		else if (!Progress::CanDepart()) BeginLines(kGuardReport, 1, After::None);
-		else
-		{
-			m_DepartSel = 0;
-			SetMode(Mode::Depart);
-		}
+		else BeginLines(kGuardDepart, 2, After::DepartConfirm);
 		break;
 	case TownMap::Role::Villager:
 	{
@@ -430,6 +613,12 @@ void TownUI::FinishTalk()
 			ShowNotice("支度金 50ルーン と 回復薬 を受け取った", 3.0f);
 			PlaySoundOk();
 		}
+		break;
+	case After::DepartConfirm:
+		// 門番の近道: そのまま出発の確認へ
+		m_DepartSel = 0;
+		m_DepartFromGate = false;
+		SetMode(Mode::Depart);
 		break;
 	case After::MayorReport:
 		Progress::MarkMayorHeard(story);
@@ -728,7 +917,11 @@ void TownUI::DrawHud()
 	if (Progress::GetStory() == Progress::Prologue && !Progress::IsMayorHeard(Progress::Prologue)) a *= Smooth((m_Time - 10.0f) / 0.8f);
 	if (a > 0.0f)
 	{
-		Panel(40.0f, 40.0f, 720.0f, 96.0f, a);
+		// 枠の幅は文の長さに合わせる(右上の持ち物の枠にかからない範囲で)
+		float w = Hud::MeasureText(Progress::GetObjective(), 30.0f, 2) + 56.0f;
+		if (w < 720.0f) w = 720.0f;
+		if (w > 1360.0f) w = 1360.0f;
+		Panel(40.0f, 40.0f, w, 96.0f, a);
 		Hud::DrawTextColor("目的", 64.0f, 52.0f, 22.0f, 0, 0.85f, 0.55f, 0.30f, a, 2);
 		Hud::DrawTextColor(Progress::GetObjective(), 64.0f, 84.0f, 30.0f, 0, 0.95f, 0.92f, 0.86f, a, 2);
 	}
@@ -760,9 +953,100 @@ void TownUI::DrawHud()
 	// 右下: 操作
 	if (m_Mode == Mode::Free)
 	{
-		Hud::DrawTextColor("WASD 移動　マウス 視点　E 話す　Space 回避　ESC ポーズ", SCREEN_WIDTH - 40.0f, SCREEN_HEIGHT - 52.0f, 22.0f, 2,
-			0.80f, 0.78f, 0.74f, 0.55f, 0);
+		Player* player = Manager::GetGameObject<Player>();
+		bool field = player && !player->IsTownMode();
+		const char* help = field ? "WASD 移動　マウス 視点　左クリック 攻撃　右クリック 強攻撃　Shift ガード　Space 回避　F 回復薬　E 調べる"
+			: "WASD 移動　マウス 視点　E 話す・調べる　Space 回避　ESC ポーズ";
+		Hud::DrawTextColor(help, SCREEN_WIDTH - 40.0f, SCREEN_HEIGHT - 52.0f, 22.0f, 2, 0.80f, 0.78f, 0.74f, 0.55f, 0);
 	}
+}
+
+void TownUI::DrawHealth()
+{
+	// 体力: 町の外にいる時と、減っている時だけ(左下)
+	Player* player = Manager::GetGameObject<Player>();
+	if (!player) return;
+	float rate = Saturate(player->GetHp() / player->GetMaxHp());
+	if (player->IsTownMode() && rate >= 0.999f) return;
+	const float x = 60.0f, y = SCREEN_HEIGHT - 120.0f, w = 520.0f, h = 22.0f;
+	Hud::DrawTextColor("HP", x, y - 36.0f, 24.0f, 0, 0.90f, 0.86f, 0.80f, 1.0f, 2);
+	Hud::DrawFilledRect(x - 4.0f, y - 4.0f, w + 8.0f, h + 8.0f, 0.02f, 0.02f, 0.02f, 0.85f);
+	float r = 0.80f, g = 0.18f, b = 0.12f;
+	if (rate < 0.3f) { float pulse = 0.5f + 0.5f * sinf(m_Time * 8.0f); r = 0.9f + 0.1f * pulse; g = 0.15f + 0.15f * pulse; }
+	Hud::DrawFilledRect(x, y, w * rate, h, r, g, b, 1.0f);
+	char buf[32];
+	sprintf_s(buf, "%d / %d", (int)(player->GetHp() + 0.5f), (int)player->GetMaxHp());
+	Hud::DrawTextColor(buf, x + w, y - 34.0f, 22.0f, 2, 0.85f, 0.82f, 0.78f, 0.9f, 0);
+}
+
+void TownUI::DrawItemNotices()
+{
+	const float x = SCREEN_WIDTH - 460.0f;
+	float y = 214.0f;
+	for (const ItemNotice& n : s_ItemNotices)
+	{
+		if (n.timer <= 0.0f) continue;
+		float a = Saturate(n.timer / 0.5f) * Saturate((3.2f - n.timer) / 0.15f + 0.2f);
+		Hud::DrawFilledRect(x, y, 420.0f, 40.0f, 0.04f, 0.04f, 0.05f, 0.75f * a);
+		Hud::DrawFilledRect(x, y, 6.0f, 40.0f, 0.95f, 0.75f, 0.35f, a);
+		Hud::DrawTextColor(n.text, x + 22.0f, y + 6.0f, 26.0f, 0, 1.0f, 0.95f, 0.85f, a, 2);
+		y += 46.0f;
+	}
+}
+
+void TownUI::DrawAreaTitle()
+{
+	if (s_AreaTimer <= 0.0f || s_AreaTitle[0] == '\0') return;
+	float a = Saturate(s_AreaTimer / 0.8f) * Saturate((3.2f - s_AreaTimer) / 0.5f);
+	float w = Hud::MeasureText(s_AreaTitle, 54.0f, 2);
+	float y = SCREEN_HEIGHT * 0.30f;
+	Hud::DrawLine(SCREEN_WIDTH * 0.5f - w * 0.5f - 60.0f, y + 74.0f, SCREEN_WIDTH * 0.5f + w * 0.5f + 60.0f, y + 74.0f, 2.0f, 0.85f, 0.65f, 0.35f, 0.8f * a);
+	Hud::DrawTextColor(s_AreaTitle, SCREEN_WIDTH * 0.5f, y, 54.0f, 1, 1.0f, 0.95f, 0.86f, a, 2);
+	if (s_AreaSub[0] != '\0') Hud::DrawTextColor(s_AreaSub, SCREEN_WIDTH * 0.5f, y + 90.0f, 26.0f, 1, 0.85f, 0.82f, 0.76f, 0.9f * a, 2);
+}
+
+void TownUI::DrawInteractPrompt()
+{
+	if (m_Mode != Mode::Free || (m_InteractFocus < 0 && m_ExitFocus < 0)) return;
+	const PropLayout* layout = FieldMap::GetActiveLayout();
+	Camera* camera = Manager::GetGameObject<Camera>();
+	if (!layout || !camera) return;
+
+	Vector3 at;
+	const char* verb = nullptr;
+	const char* name = nullptr;
+	if (m_ExitFocus >= 0)
+	{
+		const PropLayout::Exit& e = layout->GetExits()[m_ExitFocus];
+		at = Vector3(e.x, 1.6f, e.z);
+		verb = World::ExitPrompt(e.place, e.spawn);
+		if (e.place == World::SealGate)
+		{
+			at.y = 2.4f;
+			if (Progress::CanDepart()) name = GameFlow::GetAreaName(GameFlow::GetStage());
+			else verb = "調べる";
+		}
+	}
+	else
+	{
+		const PropLayout::Interact& it = layout->GetInteracts()[m_InteractFocus];
+		const Loot::Entry* e = Loot::Find(it.id);
+		if (!e) return;
+		at = Vector3(it.position.x, it.position.y + 1.3f, it.position.z);
+		verb = Loot::Prompt(*e, Progress::IsLooted(e->id));
+		name = e->name;
+	}
+	if (!verb) return;
+	float sx, sy;
+	if (!camera->WorldToScreen(at, sx, sy)) return;
+
+	char buf[64];
+	sprintf_s(buf, "E　%s", verb);
+	float pulse = 0.85f + 0.15f * sinf(m_Time * 5.0f);
+	float w = Hud::MeasureText(buf, 28.0f, 2);
+	Hud::DrawFilledRect(sx - w * 0.5f - 16.0f, sy - 46.0f, w + 32.0f, 42.0f, 0.0f, 0.0f, 0.0f, 0.7f);
+	Hud::DrawTextColor(buf, sx, sy - 42.0f, 28.0f, 1, 1.0f, 0.92f * pulse, 0.75f * pulse, 1.0f, 2);
+	if (name) Hud::DrawTextColor(name, sx, sy - 80.0f, 22.0f, 1, 0.85f, 0.80f, 0.72f, 0.85f, 2);
 }
 
 void TownUI::DrawLabels()
@@ -800,7 +1084,7 @@ void TownUI::DrawPrompt()
 	const char* verb = "話す";
 	if (n.role == TownMap::Role::WeaponShop) verb = "武器を見る";
 	else if (n.role == TownMap::Role::ItemShop) verb = "道具を見る";
-	else if (n.role == TownMap::Role::Guard && Progress::CanDepart()) verb = "出発する";
+	else if (n.role == TownMap::Role::Guard && Progress::CanDepart()) verb = "出発の相談";
 
 	char buf[64];
 	sprintf_s(buf, "E　%s", verb);
@@ -1033,8 +1317,9 @@ void TownUI::DrawDepart()
 	char buf[128];
 	sprintf_s(buf, "%s　%s", GameFlow::GetAreaLabel(stage), GameFlow::GetAreaName(stage));
 	Hud::DrawTextColor(buf, SCREEN_WIDTH * 0.5f, by - 6.0f, 40.0f, 1, 1.0f, 0.88f, 0.70f, a, 2);
-	Hud::DrawTextColor("ここへ出発しますか？", SCREEN_WIDTH * 0.5f, by + 60.0f, 32.0f, 1, 0.92f, 0.90f, 0.86f, a, 2);
-	const char* opts[2] = { "出発する", "やめる" };
+	Hud::DrawTextColor(m_DepartFromGate ? "封印の門をくぐり、ここへ向かいますか？" : "門番の抜け道で、ここへ出発しますか？",
+		SCREEN_WIDTH * 0.5f, by + 60.0f, 32.0f, 1, 0.92f, 0.90f, 0.86f, a, 2);
+	const char* opts[2] = { m_DepartFromGate ? "門をくぐる" : "出発する", "やめる" };
 	for (int i = 0; i < 2; i++)
 	{
 		float x = bx + 120.0f + i * 300.0f;
@@ -1050,7 +1335,11 @@ void TownUI::Draw()
 
 	DrawLabels();
 	DrawHud();
+	DrawHealth();
+	DrawItemNotices();
+	DrawAreaTitle();
 	DrawPrompt();
+	DrawInteractPrompt();
 	DrawTalk();
 	DrawShop();
 	DrawDepart();

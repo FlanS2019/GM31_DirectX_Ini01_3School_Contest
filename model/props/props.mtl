@@ -96,3 +96,14 @@ map_Kd nt_pathrocks_diffuse.png
 newmtl nt_rocks
 Kd 1.000 1.000 1.000
 map_Kd nt_rocks_diffuse.png
+newmtl fp_mi_page_empty
+Kd 0.800 0.800 0.800
+newmtl nt_bark_deadtree
+Kd 1.000 1.000 1.000
+map_Kd nt_bark_deadtree.png
+newmtl nt_bark_twistedtree
+Kd 1.000 1.000 1.000
+map_Kd nt_bark_twistedtree.png
+newmtl nt_mushrooms
+Kd 1.000 1.000 1.000
+map_Kd nt_mushrooms.png

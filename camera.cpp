@@ -33,6 +33,9 @@ namespace
 	}
 }
 
+const std::vector<Camera::Blocker>* Camera::s_Blockers = nullptr;
+float Camera::s_FarClip = Camera::kFarClip;
+
 void Camera::Init()
 {
 	m_Position = { 0.0f, 3.0f, -8.0f };
@@ -212,6 +215,7 @@ void Camera::UpdateBattle(float dt)
 		pitch = 0.20f;
 	}
 
+	desiredDistance *= m_DistanceScale;
 	m_Distance += (desiredDistance - m_Distance) * ExpLerpFactor(4.0f, dt);
 
 	Vector3 forward(sinf(m_Yaw), 0.0f, cosf(m_Yaw));
@@ -220,6 +224,7 @@ void Camera::UpdateBattle(float dt)
 	Vector3 focus = p + Vector3(0.0f, kFocusHeight, 0.0f) + right * kShoulderOffset;
 	Vector3 desired = focus - forward * (cosf(pitch) * m_Distance) + Vector3(0.0f, sinf(pitch) * m_Distance, 0.0f);
 	desired = ResolvePillarCollision(focus, desired);
+	desired = ResolveBlockers(focus, desired);
 	if (desired.y < 0.4f) desired.y = 0.4f;
 
 	if (m_Cinematic == 1)
@@ -256,6 +261,50 @@ void Camera::UpdateBattle(float dt)
 
 	m_SmoothPosition = Lerp(m_SmoothPosition, desired, ExpLerpFactor(11.0f, dt));
 	m_SmoothTarget = Lerp(m_SmoothTarget, target, ExpLerpFactor(13.0f, dt));
+	// なめらかに追いかける途中でも壁の向こうへ回り込まないように
+	m_SmoothPosition = ResolveBlockers(focus, m_SmoothPosition);
+}
+
+Vector3 Camera::ResolveBlockers(const Vector3& focus, const Vector3& desired)
+{
+	if (!s_Blockers) return desired;
+
+	// 注視点→カメラの線分と箱(カメラの太さぶん広げる)の交差を調べ、一番手前で止める
+	const float kMargin = 0.3f;
+	Vector3 dir = desired - focus;
+	float bestT = 1.0f;
+	for (const Blocker& b : *s_Blockers)
+	{
+		float lo[3] = { b.minX - kMargin, b.minY - kMargin, b.minZ - kMargin };
+		float hi[3] = { b.maxX + kMargin, b.maxY + kMargin, b.maxZ + kMargin };
+		float o[3] = { focus.x, focus.y, focus.z };
+		float d[3] = { dir.x, dir.y, dir.z };
+
+		// 注視点がもう箱の中なら、その箱は見ない(壁ぎわでカメラが張り付かないように)
+		if (o[0] > lo[0] && o[0] < hi[0] && o[1] > lo[1] && o[1] < hi[1] && o[2] > lo[2] && o[2] < hi[2]) continue;
+
+		float tEnter = 0.0f, tExit = 1.0f;
+		bool hit = true;
+		for (int a = 0; a < 3 && hit; a++)
+		{
+			if (fabsf(d[a]) < 1e-6f)
+			{
+				if (o[a] < lo[a] || o[a] > hi[a]) hit = false;
+				continue;
+			}
+			float t0 = (lo[a] - o[a]) / d[a];
+			float t1 = (hi[a] - o[a]) / d[a];
+			if (t0 > t1) { float tmp = t0; t0 = t1; t1 = tmp; }
+			if (t0 > tEnter) tEnter = t0;
+			if (t1 < tExit) tExit = t1;
+			if (tEnter > tExit) hit = false;
+		}
+		if (hit && tEnter < bestT) bestT = tEnter;
+	}
+
+	if (bestT >= 1.0f) return desired;
+	if (bestT < 0.08f) bestT = 0.08f;
+	return focus + dir * bestT;
 }
 
 Vector3 Camera::ResolvePillarCollision(const Vector3& focus, const Vector3& desired) const
@@ -344,7 +393,7 @@ void Camera::Draw()
 {
 	XMMATRIX projection = XMMatrixPerspectiveFovLH
 	(kFovY + m_FovOffset + ((m_Mode == Mode::Script) ? m_ScriptFov : 0.0f) + ((m_Mode == Mode::Showcase) ? m_OverrideFov * m_OverrideWeight : 0.0f),
-		(float)SCREEN_WIDTH / (float)SCREEN_HEIGHT, kNearClip, kFarClip);
+		(float)SCREEN_WIDTH / (float)SCREEN_HEIGHT, kNearClip, s_FarClip);
 
 	m_ProjectionMatrix = projection;
 	Renderer::SetProjectionMatrix(projection);

@@ -5,6 +5,8 @@
 //   - 店: 左に商品一覧、右に説明・性能・価格。ルーンが足りない品は暗く表示。購入の確認 → 装備するか選ぶ
 //   - 門番: 出発の確認(はい/いいえ) → 戦闘シーンへ
 // 町長の話や店の品ぞろえは、物語の段階(Progress::GetStory())で変わる。
+// DREADBLADE(探索): 町の外・森・家の中でも使う。宝箱・棚・本を「E 調べる」、出入口を「E 入る」。
+//   拾った物は画面の右に小さく出す。場所が変わると場所の名前を出す。町の外では体力も出す。
 #pragma once
 
 #include "gameObject.h"
@@ -47,6 +49,10 @@ private:
 
 	// 近くで話しかけられる人(-1 = いない)
 	int m_Focus = -1;
+	// 近くの調べられる物・出入口(配置ファイルの番号。-1 = ない)
+	int m_InteractFocus = -1;
+	int m_ExitFocus = -1;
+	float m_DeadTimer = 0.0f;
 
 	// 会話
 	std::vector<Line> m_Lines;
@@ -65,12 +71,28 @@ private:
 
 	// 出発の確認
 	int m_DepartSel = 1;
+	bool m_DepartFromGate = false;   // 森の奥の封印の門から(false = 町の門番の近道)
 
 	// 画面中央の通知
 	char m_Notice[96] = {};
 	float m_NoticeTimer = 0.0f;
 
 	static char s_Arrival[96];   // 町に戻った時に出す一言(戦闘シーンから設定する)
+
+	// 拾った物の通知(右側に縦に並べる)
+	struct ItemNotice { char text[64]; float timer; };
+	static ItemNotice s_ItemNotices[5];
+	// 場所の名前
+	static char s_AreaTitle[64];
+	static char s_AreaSub[96];
+	static float s_AreaTimer;
+
+	void FindInteraction();
+	void Interact(int index);
+	void DrawInteractPrompt();
+	void DrawItemNotices();
+	void DrawAreaTitle();
+	void DrawHealth();
 
 	TownMap* Map() const;
 	void SetMode(Mode mode);
@@ -86,6 +108,7 @@ private:
 	bool ShopRowLocked(int row) const;
 	void ShopSelect();
 	void ShowNotice(const char* text, float duration);
+	static bool AnyGoblinFighting();   // 戦っている(追ってくる・攻撃中の)ゴブリンがいるか
 	bool ConfirmPressed() const;
 
 	void DrawHud();
@@ -105,4 +128,6 @@ public:
 
 	Mode GetMode() const { return m_Mode; }
 	static void SetArrivalMessage(const char* text);
+	static void PushItemNotice(const char* text);
+	static void ShowAreaTitle(const char* title, const char* sub);
 };

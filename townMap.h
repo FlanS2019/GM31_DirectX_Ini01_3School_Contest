@@ -55,11 +55,12 @@ private:
 	std::vector<Label> m_Labels;
 	PropLayout m_Layout;
 	float m_Time = 0.0f;
+	bool m_InTown = true;   // プレイヤーが町の中にいるか(出入りで場所の名前を出す)
+	bool m_GateClosed = false;
 
 	void AddBox(float minX, float minZ, float maxX, float maxZ) { m_Colliders.push_back({ minX, minZ, maxX, maxZ }); }
 	void BuildNpcs();
 
-	void DrawSky();
 	void DrawShopGoods();
 	void AddFountainSpray();
 

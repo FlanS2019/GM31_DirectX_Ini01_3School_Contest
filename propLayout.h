@@ -6,11 +6,18 @@
 //     c minX minZ maxX maxZ                        当たり(上から見た四角)
 //     f x y z 大きさ                               炎(FireFx)
 //     l x y z r g b 届く範囲                        明かり(点光源。少し揺らめく)
+//     k minX minY minZ maxX maxY maxZ              カメラが入り込めない箱(家・壁)
+//     n <モデル名> x y z 向き sx sy sz              縦横で大きさの違う置物(看板の板など)
+//     i 番号 x y z 向き 半径                       調べられる物(番号は loot.h の表。宝箱は向きでモデルを置く)
+//     e 行き先 出る場所 x z 半径                    出入口(world.h の番号)
+//     g 種類 x z 向き                              ゴブリン(0=剣士 1=投石兵)
+//     s x y z 大きさ r g b                         光の粒(ろうそく・光るキノコなど。FireFx)
 //   # から後ろはコメント。
 #pragma once
 
 #include "main.h"
 #include "propModel.h"
+#include "camera.h"
 #include <vector>
 
 class PropLayout
@@ -19,6 +26,10 @@ public:
 	struct Box { float minX, minZ, maxX, maxZ; };
 	struct Fire { XMFLOAT3 position; float size; };
 	struct Lamp { XMFLOAT3 position; XMFLOAT3 color; float range; };
+	struct Interact { int id; XMFLOAT3 position; float yaw; float radius; };
+	struct Exit { int place; int spawn; float x, z, radius; };
+	struct GoblinSpawn { int type; float x, z, yaw; };
+	struct Sparkle { XMFLOAT3 position; float size; XMFLOAT3 color; };
 
 private:
 	struct Item
@@ -33,17 +44,32 @@ private:
 	std::vector<Box> m_Colliders;
 	std::vector<Fire> m_Fires;
 	std::vector<Lamp> m_Lamps;
+	std::vector<Camera::Blocker> m_Blockers;
+	std::vector<Interact> m_Interacts;
+	std::vector<Exit> m_Exits;
+	std::vector<GoblinSpawn> m_Goblins;
+	std::vector<Sparkle> m_Sparkles;
+
+	void AddItem(const char* name, const XMMATRIX& world, const XMFLOAT4& tint);
 
 public:
 	bool Load(const char* path);
 	void Clear();
 
 	// eye: カメラの位置。小さな物(草など)は遠くなると描かない
-	void Draw(const XMFLOAT3& eye) const;
+	// forward: カメラの向き(長さ1)。画面の外(視野の円すいの外)の物は描かない。(0,0,0) なら省かない
+	void Draw(const XMFLOAT3& eye, const XMFLOAT3& forward) const;
+	void Draw(const XMFLOAT3& eye) const { Draw(eye, XMFLOAT3(0.0f, 0.0f, 0.0f)); }
 	void DrawFires(float time) const;     // FireFx::Begin/End は呼ぶ側で
 	void AddLights(float time) const;     // 点光源(Renderer::AddPointLight)
 
 	const std::vector<Box>& GetColliders() const { return m_Colliders; }
 	const std::vector<Fire>& GetFires() const { return m_Fires; }
+	const std::vector<Camera::Blocker>& GetBlockers() const { return m_Blockers; }
+	const std::vector<Interact>& GetInteracts() const { return m_Interacts; }
+	const std::vector<Exit>& GetExits() const { return m_Exits; }
+	const std::vector<GoblinSpawn>& GetGoblins() const { return m_Goblins; }
+	// 光の粒を FireFx に足す(FireFx::Begin/End は呼ぶ側で)
+	void DrawSparkles(float time) const;
 	size_t GetItemCount() const { return m_Items.size(); }
 };

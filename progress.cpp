@@ -29,6 +29,9 @@ namespace
 	};
 }
 
+bool Progress::s_Looted[64] = {};
+bool Progress::s_Discovered[8] = {};
+
 void Progress::NewGame()
 {
 	s_Runes = 0;
@@ -38,6 +41,8 @@ void Progress::NewGame()
 	s_Equipped = Sword;
 	s_Story = Prologue;
 	for (int i = 0; i <= Ending; i++) s_MayorHeard[i] = false;
+	for (int i = 0; i < 64; i++) s_Looted[i] = false;
+	for (int i = 0; i < 8; i++) s_Discovered[i] = false;
 	s_LastGain = 0;
 	s_GainTimer = 0.0f;
 }
@@ -96,9 +101,9 @@ const char* Progress::GetObjective()
 	switch (s_Story)
 	{
 	case Prologue: return "’¬’·‚ÌŠÙ‚ÅA’¬’·‚É˜b‚ð•·‚­";
-	case ToStage1: return "“ì‚Ì–å‚©‚çu•ö‚ê‚½ÌŒ@êv‚ÖŒü‚©‚¤";
-	case ToStage2: return "“ì‚Ì–å‚©‚çuŒÃ‘ãˆâÕ‚Ì_“av‚ÖŒü‚©‚¤";
-	case ToFinal:  return "“ì‚Ì–å‚©‚çu••ˆó‚ÌŠÔv‚ÖŒü‚©‚¤";
+	case ToStage1: return "[‚¢X‚Ì‰œ‚Ì••ˆó‚Ì–å‚©‚çu•ö‚ê‚½ÌŒ@êv‚ÖŒü‚©‚¤";
+	case ToStage2: return "[‚¢X‚Ì‰œ‚Ì••ˆó‚Ì–å‚©‚çuŒÃ‘ãˆâÕ‚Ì_“av‚ÖŒü‚©‚¤";
+	case ToFinal:  return "[‚¢X‚Ì‰œ‚Ì••ˆó‚Ì–å‚©‚çu••ˆó‚ÌŠÔv‚ÖŒü‚©‚¤";
 	default:       return "Ð–ï‚Í‹Ž‚Á‚½";
 	}
 }

@@ -8,6 +8,9 @@
 #include "propModel.h"
 #include "fireFx.h"
 #include "camera.h"
+#include "fieldMap.h"
+#include "townUI.h"
+#include "progress.h"
 #include <cmath>
 
 using namespace Combat;
@@ -21,7 +24,7 @@ namespace
 	const float kHalfX = 22.0f;
 	const float kSouthZ = -24.0f;
 	const float kNorthZ = 22.0f;
-	const float kGateHalf = 2.5f;   // 南門の幅の半分
+	const float kGateHalf = 1.0f;   // 南門(アーチ)の通り道の幅の半分
 
 	const char* kLayoutFile = "model\\layout\\town.txt";
 
@@ -52,7 +55,6 @@ void TownMap::Init()
 	m_Colliders.clear();
 	AddBox(-kHalfX - 1.0f, kSouthZ - 1.0f, -kGateHalf, kSouthZ + 0.5f);
 	AddBox(kGateHalf, kSouthZ - 1.0f, kHalfX + 1.0f, kSouthZ + 0.5f);
-	AddBox(-kGateHalf, kSouthZ - 1.0f, kGateHalf, kSouthZ + 0.2f);
 	AddBox(-kHalfX - 1.0f, kNorthZ - 0.5f, kHalfX + 1.0f, kNorthZ + 1.0f);
 	AddBox(-kHalfX - 1.0f, kSouthZ, -kHalfX + 0.5f, kNorthZ);
 	AddBox(kHalfX - 0.5f, kSouthZ, kHalfX + 1.0f, kNorthZ);
@@ -64,6 +66,10 @@ void TownMap::Init()
 	AddBox(-8.9f, -6.3f, -8.1f, -5.7f);     // 練習用の人形
 	AddBox(-11.7f, 4.8f, -10.7f, 6.0f);     // 武器立て
 
+	// 町長の話を聞くまでは南門から出られない(門の通り道をふさぐ。最後に足して、開く時に外す)
+	m_GateClosed = (Progress::GetStory() == Progress::Prologue);
+	if (m_GateClosed) AddBox(-kGateHalf - 0.5f, kSouthZ - 0.6f, kGateHalf + 0.5f, kSouthZ + 0.6f);
+
 	// ---- 建物の名前(近づくと浮かぶ) ----
 	m_Labels.clear();
 	m_Labels.push_back({ "町長の館", Vector3(0.0f, 9.4f, 12.5f) });
@@ -73,11 +79,20 @@ void TownMap::Init()
 
 	BuildNpcs();
 	Player::SetColliders(&m_Colliders);
+	Camera::SetBlockers(&m_Layout.GetBlockers());
+	Camera::SetFarClip(FieldMap::kOutdoorFarClip);
+	FieldMap::SetActiveLayout(&m_Layout);
+	FieldMap::ResetChestAnims();
+	FieldMap::SpawnGoblins(m_Layout);
+	m_InTown = true;
 }
 
 void TownMap::Uninit()
 {
 	Player::SetColliders(nullptr);
+	Camera::SetBlockers(nullptr);
+	Camera::SetFarClip(Camera::kFarClip);
+	FieldMap::SetActiveLayout(nullptr);
 	m_Layout.Clear();
 	BlockMesh::Uninit();
 	GameObject::Uninit();
@@ -199,17 +214,38 @@ void TownMap::Update()
 
 	// 町の明かり(街灯・店先・門の松明など。配置ファイルの l の行。点光源は16個まで)
 	m_Layout.AddLights(m_Time);
+	FieldMap::UpdateChestAnims(dt);
+	if (m_GateClosed && Progress::GetStory() != Progress::Prologue)
+	{
+		m_GateClosed = false;
+		m_Colliders.pop_back();
+	}
+
+	// 町の中か外(草原)か: 町の中は安全(攻撃しない・敵も入ってこない)
+	if (player)
+	{
+		bool inTown = fabsf(pp.x) < kHalfX && pp.z > kSouthZ - 0.3f && pp.z < kNorthZ;
+		player->SetTownMode(inTown);
+		if (inTown != m_InTown)
+		{
+			m_InTown = inTown;
+			if (!inTown)
+			{
+				bool first = !Progress::IsDiscovered(0);
+				Progress::MarkDiscovered(0);
+				TownUI::ShowAreaTitle("町外れの草原", first ? "北に町、南に深い森が広がる" : nullptr);
+			}
+			else
+			{
+				TownUI::ShowAreaTitle("最後の町", nullptr);
+			}
+		}
+	}
 }
 
 // ---------------------------------------------------------------------------
 // 描画
 // ---------------------------------------------------------------------------
-void TownMap::DrawSky()
-{
-	// 夕暮れの空: 内側にグラデーションを貼った半球(ライトを当てずにそのままの色で)
-	PropModel::DrawUnlit("env_skydome", XMMatrixScaling(110.0f, 110.0f, 110.0f) * XMMatrixTranslation(0.0f, -6.0f, 0.0f));
-}
-
 void TownMap::DrawShopGoods()
 {
 	// ---- 武器屋: 売り台の上の剣と斧(寝かせて置く)、壁の剣と盾、武器立て、金床と砥石 ----
@@ -259,18 +295,14 @@ void TownMap::AddFountainSpray()
 void TownMap::Draw()
 {
 	BlockMesh::Begin();
-	DrawSky();
 
-	// 家・石畳・塀・街灯・木や草(遠くの草などは省く)
-	XMFLOAT3 eye(0.0f, 0.0f, 0.0f);
-	Camera* camera = Manager::GetGameObject<Camera>();
-	if (camera)
-	{
-		Vector3 p = camera->GetPosition();
-		eye = XMFLOAT3(p.x, p.y, p.z);
-	}
-	m_Layout.Draw(eye);
+	// 空(カメラについて動く)→ 家・石畳・塀・街灯・木や草(遠くの草や画面の外の物は省く)
+	XMFLOAT3 eye, forward;
+	FieldMap::GetEye(eye, forward);
+	FieldMap::DrawSkyDome(eye);
+	m_Layout.Draw(eye, forward);
 	DrawShopGoods();
+	FieldMap::DrawChests(m_Layout, m_Time);
 
 	// 町の人
 	for (const Npc& n : m_Npcs) n.model.Draw(XMFLOAT3(0.0f, 0.0f, 0.0f), n.drawWeapon);
@@ -278,6 +310,7 @@ void TownMap::Draw()
 	// 炎(街灯・松明・火床)と噴水の水しぶき: 不透明な物を全部描いてから重ねる
 	FireFx::Begin();
 	m_Layout.DrawFires(m_Time);
+	m_Layout.DrawSparkles(m_Time);
 	AddFountainSpray();
 	FireFx::End();
 }

@@ -18,6 +18,7 @@
 #include "townUI.h"
 #include "audio.h"
 #include "soundManager.h"
+#include "world.h"
 
 namespace
 {
@@ -66,12 +67,17 @@ void Town::Init()
 
 	Player* player = Manager::AddGameObject<Player>();
 	player->SetTownMode(true);
-	player->SetPosition(TownMap::kSpawn);
-	player->SetYaw(TownMap::kSpawnYaw);
+	player->SetFieldMode(true);
+	Vector3 spawn = TownMap::kSpawn;
+	float spawnYaw = TownMap::kSpawnYaw;
+	World::TakeSpawn(spawn, spawnYaw); // X‚â‰Æ‚©‚ç–ß‚Á‚½Žž‚ÍA‚»‚Ìo“üŒû‚Ì‘O
+	player->SetPosition(spawn);
+	player->SetYaw(spawnYaw);
 
 	Camera* camera = Manager::AddGameObject<Camera>();
 	camera->SetMode(Camera::Mode::Battle);
 	camera->SetLockOn(false);
+	camera->SetFollowYaw(spawnYaw);
 
 	Manager::AddGameObject<EffectManager>();
 	Manager::AddGameObject<BattleSound>();

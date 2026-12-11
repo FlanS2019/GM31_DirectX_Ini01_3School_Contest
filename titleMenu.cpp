@@ -184,15 +184,29 @@ void TitleMenu::StartGame()
 
 bool TitleMenu::AnyInput()
 {
-	bool any = Input::GetMouseLeftPress() || Input::GetMouseRightPress();
+	// 放置の判定用: 「今押した」瞬間だけを入力とみなす。
+	// 押しっぱなしの状態で見ると、日本語入力(IME)のキーやロック系のキーが
+	// ずっと押されている扱いになる環境があり、いつまでもオープニングが始まらなかった。
+	bool any = Input::GetMouseLeftTrigger() || Input::GetMouseRightTrigger();
 	for (int k = 1; k < 256 && !any; k++)
 	{
-		if (k == VK_LBUTTON || k == VK_RBUTTON || k == VK_MBUTTON) continue;
-		if (Input::GetKeyPress((BYTE)k)) any = true;
+		switch (k)
+		{
+		case VK_LBUTTON: case VK_RBUTTON: case VK_MBUTTON: case VK_XBUTTON1: case VK_XBUTTON2:
+		case VK_CAPITAL: case VK_NUMLOCK: case VK_SCROLL:
+		case VK_KANA: case VK_JUNJA: case VK_FINAL: case VK_KANJI:
+		case VK_CONVERT: case VK_NONCONVERT: case VK_ACCEPT: case VK_MODECHANGE:
+		case VK_PROCESSKEY: case VK_PACKET:
+			continue; // マウスのボタン(上で見ている)・ロック/IME系のキーは数えない
+		default:
+			break;
+		}
+		if (k >= 0xF0) continue; // OEM固有(IMEの英数/カタカナ/全角などの状態キー)
+		if (Input::GetKeyTrigger((BYTE)k)) any = true;
 	}
 	int mx = Input::GetMouseX();
 	int my = Input::GetMouseY();
-	if (m_LastMouseX >= 0 && (abs(mx - m_LastMouseX) > 2 || abs(my - m_LastMouseY) > 2)) any = true;
+	if (m_LastMouseX >= 0 && (abs(mx - m_LastMouseX) > 6 || abs(my - m_LastMouseY) > 6)) any = true;
 	m_LastMouseX = mx;
 	m_LastMouseY = my;
 	return any;

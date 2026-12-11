@@ -147,6 +147,12 @@
     <ClCompile Include="propModel.cpp" />
     <ClCompile Include="propLayout.cpp" />
     <ClCompile Include="fireFx.cpp" />
+    <ClCompile Include="interior.cpp" />
+    <ClCompile Include="forest.cpp" />
+    <ClCompile Include="fieldMap.cpp" />
+    <ClCompile Include="goblin.cpp" />
+    <ClCompile Include="world.cpp" />
+    <ClCompile Include="loot.cpp" />
     <ClCompile Include="gameFlow.cpp" />
     <ClCompile Include="stageSet.cpp" />
     <ClCompile Include="camera.cpp" />
@@ -194,6 +200,12 @@
     <ClInclude Include="propModel.h" />
     <ClInclude Include="propLayout.h" />
     <ClInclude Include="fireFx.h" />
+    <ClInclude Include="interior.h" />
+    <ClInclude Include="forest.h" />
+    <ClInclude Include="fieldMap.h" />
+    <ClInclude Include="goblin.h" />
+    <ClInclude Include="world.h" />
+    <ClInclude Include="loot.h" />
     <ClInclude Include="gameFlow.h" />
     <ClInclude Include="stageSet.h" />
     <ClInclude Include="camera.h" />

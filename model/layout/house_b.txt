@@ -1,0 +1,105 @@
+# DREADBLADE: セラの家の配置データ(PropLayout が読む。書式は propLayout.h)
+m mv_wall_plaster_straight -4.000 0.000 -3.000 0.0000 1.000
+m mv_wall_plaster_window_thin_round -2.000 0.000 -3.000 0.0000 1.000
+m mv_window_thin_round1 -2.000 0.000 -3.000 0.0000 1.000
+m mv_wall_plaster_door_round 0.000 0.000 -3.000 0.0000 1.000
+m mv_doorframe_round_wooddark 0.000 0.000 -3.000 0.0000 1.000
+m mv_door_1_round -0.513 0.000 -3.000 0.0000 1.000
+m mv_wall_plaster_window_thin_round 2.000 0.000 -3.000 0.0000 1.000
+m mv_window_thin_round1 2.000 0.000 -3.000 0.0000 1.000
+m mv_wall_plaster_straight 4.000 0.000 -3.000 0.0000 1.000
+m mv_wall_plaster_straight 4.000 0.000 3.000 3.1416 1.000
+m mv_wall_plaster_window_wide_round 2.000 0.000 3.000 3.1416 1.000
+m mv_window_wide_round1 2.000 0.000 3.000 3.1416 1.000
+m mv_wall_plaster_window_wide_round 0.000 0.000 3.000 3.1416 1.000
+m mv_window_wide_round1 0.000 0.000 3.000 3.1416 1.000
+m mv_wall_plaster_window_wide_round -2.000 0.000 3.000 3.1416 1.000
+m mv_window_wide_round1 -2.000 0.000 3.000 3.1416 1.000
+m mv_wall_plaster_straight -4.000 0.000 3.000 3.1416 1.000
+m mv_wall_plaster_straight -5.000 0.000 2.000 1.5708 1.000
+m mv_wall_plaster_window_wide_round -5.000 0.000 0.000 1.5708 1.000
+m mv_window_wide_round1 -5.000 0.000 0.000 1.5708 1.000
+m mv_wall_plaster_straight -5.000 0.000 -2.000 1.5708 1.000
+m mv_wall_plaster_straight 5.000 0.000 -2.000 -1.5708 1.000
+m mv_wall_plaster_window_wide_round 5.000 0.000 0.000 -1.5708 1.000
+m mv_window_wide_round1 5.000 0.000 0.000 -1.5708 1.000
+m mv_wall_plaster_straight 5.000 0.000 2.000 -1.5708 1.000
+m mv_corner_exterior_wood -5.000 0.000 -3.000 0.0000 1.000
+m mv_corner_exterior_wood 5.000 0.000 -3.000 0.0000 1.000
+m mv_corner_exterior_wood 5.000 0.000 3.000 0.0000 1.000
+m mv_corner_exterior_wood -5.000 0.000 3.000 0.0000 1.000
+m mv_floor_woodlight -4.000 0.020 -2.000 0.0000 1.000
+m mv_floor_wooddark -4.000 2.980 -2.000 0.0000 1.000
+m mv_floor_woodlight -4.000 0.020 0.000 0.0000 1.000
+m mv_floor_wooddark -4.000 2.980 0.000 0.0000 1.000
+m mv_floor_woodlight -4.000 0.020 2.000 0.0000 1.000
+m mv_floor_wooddark -4.000 2.980 2.000 0.0000 1.000
+m mv_floor_woodlight -2.000 0.020 -2.000 0.0000 1.000
+m mv_floor_wooddark -2.000 2.980 -2.000 0.0000 1.000
+m mv_floor_woodlight -2.000 0.020 0.000 0.0000 1.000
+m mv_floor_wooddark -2.000 2.980 0.000 0.0000 1.000
+m mv_floor_woodlight -2.000 0.020 2.000 0.0000 1.000
+m mv_floor_wooddark -2.000 2.980 2.000 0.0000 1.000
+m mv_floor_woodlight 0.000 0.020 -2.000 0.0000 1.000
+m mv_floor_wooddark 0.000 2.980 -2.000 0.0000 1.000
+m mv_floor_woodlight 0.000 0.020 0.000 0.0000 1.000
+m mv_floor_wooddark 0.000 2.980 0.000 0.0000 1.000
+m mv_floor_woodlight 0.000 0.020 2.000 0.0000 1.000
+m mv_floor_wooddark 0.000 2.980 2.000 0.0000 1.000
+m mv_floor_woodlight 2.000 0.020 -2.000 0.0000 1.000
+m mv_floor_wooddark 2.000 2.980 -2.000 0.0000 1.000
+m mv_floor_woodlight 2.000 0.020 0.000 0.0000 1.000
+m mv_floor_wooddark 2.000 2.980 0.000 0.0000 1.000
+m mv_floor_woodlight 2.000 0.020 2.000 0.0000 1.000
+m mv_floor_wooddark 2.000 2.980 2.000 0.0000 1.000
+m mv_floor_woodlight 4.000 0.020 -2.000 0.0000 1.000
+m mv_floor_wooddark 4.000 2.980 -2.000 0.0000 1.000
+m mv_floor_woodlight 4.000 0.020 0.000 0.0000 1.000
+m mv_floor_wooddark 4.000 2.980 0.000 0.0000 1.000
+m mv_floor_woodlight 4.000 0.020 2.000 0.0000 1.000
+m mv_floor_wooddark 4.000 2.980 2.000 0.0000 1.000
+m fp_chandelier -0.500 3.000 0.600 0.0000 1.000
+m fp_bed_twin1 -3.750 0.000 1.400 0.0000 1.000
+m fp_nightstand_shelf -2.400 0.000 2.500 0.0000 1.000
+m fp_candlestick -2.500 1.210 2.500 0.0000 1.000
+m fp_bookstand 3.400 0.000 2.000 0.3500 1.000
+m fp_book_stack_1 4.200 0.000 2.400 0.5000 1.000
+m fp_bookgroup_medium_1 3.600 0.000 2.550 0.0000 1.000
+m fp_table_large 0.600 0.000 0.400 0.0000 1.000
+m fp_stool 1.600 0.000 -0.500 0.0000 1.000
+m fp_stool -0.400 0.000 -0.500 0.7000 1.000
+m fp_vase_2 0.600 0.815 0.400 0.0000 0.450
+m nt_flower_3_group 0.600 1.020 0.400 0.0000 0.180
+m fp_mug 1.300 0.815 0.600 0.2000 1.000
+m fp_shelf_small_bottles 4.500 1.200 -0.600 1.5708 1.000
+m fp_crate_wooden 3.900 0.000 -2.200 0.3000 1.000
+m fp_cabinet -4.450 0.000 -2.000 -1.5708 1.000
+m fp_candlestick_stand 2.600 0.000 2.400 0.0000 1.000
+c -6.00 -4.00 6.00 -2.65
+c -6.00 2.65 6.00 4.00
+c -6.00 -4.00 -4.65 4.00
+c 4.65 -4.00 6.00 4.00
+c -4.80 0.20 -2.80 3.00
+c -4.20 -1.20 -3.30 -0.60
+c 3.00 1.60 3.80 2.40
+c -0.90 -0.20 2.10 1.00
+c 3.40 -2.80 4.60 -1.60
+c -5.00 -2.80 -4.10 -1.20
+l -0.50 2.00 0.60 1.60 1.15 0.60 7.5
+l 0.00 1.60 -2.00 0.60 0.50 0.35 4.0
+k -6.00 -1.00 -4.00 6.00 5.00 -2.80
+k -6.00 -1.00 2.80 6.00 5.00 4.00
+k -6.00 -1.00 -4.00 -4.80 5.00 4.00
+k 4.80 -1.00 -4.00 6.00 5.00 4.00
+k -6.00 2.85 -4.00 6.00 5.00 4.00
+i 15 -3.750 0.000 0.000 0.0000 1.60
+i 5 -3.750 0.000 -0.900 -1.5708 1.40
+i 16 3.200 0.000 1.400 0.0000 1.30
+i 17 4.000 0.000 -0.600 0.0000 1.30
+i 18 3.500 0.000 -1.600 0.0000 1.20
+e 0 3 0.00 -2.20 1.10
+s -0.50 1.75 1.10 0.25 1.00 0.70 0.30
+s 0.00 1.75 0.60 0.25 1.00 0.70 0.30
+s -0.50 1.75 0.10 0.25 1.00 0.70 0.30
+s -1.00 1.75 0.60 0.25 1.00 0.70 0.30
+s 2.60 1.35 2.40 0.30 1.00 0.70 0.30

@@ -65,6 +65,8 @@ private:
 	static int s_Equipped;
 	static int s_Story;
 	static bool s_MayorHeard[Ending + 1];  // その段階の町長の話を聞いたか(報酬の二重受け取り防止にも使う)
+	static bool s_Looted[64];              // 開けた宝箱・調べた棚(番号は loot.cpp の表)
+	static bool s_Discovered[8];           // 訪れた場所(初めて来た時だけ名前を大きく出す)
 	static int s_LastGain;                 // 直前に増えたルーン(画面の「+N」用)
 	static float s_GainTimer;
 
@@ -104,4 +106,10 @@ public:
 	static bool CanDepart() { return s_Story >= ToStage1 && s_Story < Ending; }
 	// 現在の目的(町の画面左上に出す)
 	static const char* GetObjective();
+
+	// 探索: 一度取った物は二度と取れない / 訪れた場所
+	static bool IsLooted(int id) { return id >= 0 && id < 64 && s_Looted[id]; }
+	static void MarkLooted(int id) { if (id >= 0 && id < 64) s_Looted[id] = true; }
+	static bool IsDiscovered(int area) { return area >= 0 && area < 8 && s_Discovered[area]; }
+	static void MarkDiscovered(int area) { if (area >= 0 && area < 8) s_Discovered[area] = true; }
 };

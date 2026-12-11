@@ -11,7 +11,10 @@
 namespace
 {
 	const float kSmallRadius = 1.2f;     // Ç±ÇÍÇÊÇËè¨Ç≥Ç¢ï®ÇÕÅuè¨ï®Åv
-	const float kSmallDrawDistance = 42.0f;
+	const float kSmallDrawDistance = 55.0f;
+	// éãñÏÇÃâ~Ç∑Ç¢ÇÃîºï™ÇÃäpìx(ècÇÃéãñÏäp 1.0radÅE16:9 ÇÃëŒäpÇÕñÒ48ìxÅBÉJÉÅÉâÇÃóhÇÍÇÃï™ÇæÇØçLÇﬂÇ…)
+	const float kConeCos = 0.559f;   // cos(56ìx)
+	const float kConeSin = 0.829f;   // sin(56ìx)
 }
 
 void PropLayout::Clear()
@@ -20,6 +23,36 @@ void PropLayout::Clear()
 	m_Colliders.clear();
 	m_Fires.clear();
 	m_Lamps.clear();
+	m_Blockers.clear();
+	m_Interacts.clear();
+	m_Exits.clear();
+	m_Goblins.clear();
+	m_Sparkles.clear();
+}
+
+void PropLayout::AddItem(const char* name, const XMMATRIX& world, const XMFLOAT4& tint)
+{
+	const PropModel::Mesh* mesh = PropModel::Get(name);
+	if (!mesh) return;
+
+	Item item;
+	item.mesh = mesh;
+	XMStoreFloat4x4(&item.world, world);
+	item.tint = tint;
+	// âìÇ≠ÇÃè¨ï®Çè»Ç≠ÇΩÇﬂÇÃëÂÇ‹Ç©Ç»íÜêSÇ∆îºåa(äOògÇÃ8Ç¬ÇÃäpÇïœä∑ÇµÇƒãÅÇﬂÇÈ)
+	XMFLOAT3 lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f);
+	for (int k = 0; k < 8; k++)
+	{
+		XMFLOAT3 c((k & 1) ? mesh->boundsMax.x : mesh->boundsMin.x, (k & 2) ? mesh->boundsMax.y : mesh->boundsMin.y, (k & 4) ? mesh->boundsMax.z : mesh->boundsMin.z);
+		XMFLOAT3 w;
+		XMStoreFloat3(&w, XMVector3TransformCoord(XMLoadFloat3(&c), world));
+		lo.x = (w.x < lo.x) ? w.x : lo.x; lo.y = (w.y < lo.y) ? w.y : lo.y; lo.z = (w.z < lo.z) ? w.z : lo.z;
+		hi.x = (w.x > hi.x) ? w.x : hi.x; hi.y = (w.y > hi.y) ? w.y : hi.y; hi.z = (w.z > hi.z) ? w.z : hi.z;
+	}
+	item.center = XMFLOAT3((lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f);
+	float ex = hi.x - lo.x, ey = hi.y - lo.y, ez = hi.z - lo.z;
+	item.radius = 0.5f * sqrtf(ex * ex + ey * ey + ez * ez);
+	m_Items.push_back(item);
 }
 
 bool PropLayout::Load(const char* path)
@@ -44,19 +77,35 @@ bool PropLayout::Load(const char* path)
 			float r = 1.0f, g = 1.0f, b = 1.0f;
 			int n = sscanf(line, " m %127s %f %f %f %f %f %f %f %f", name, &x, &y, &z, &yaw, &scale, &r, &g, &b);
 			if (n < 6) continue;
-			const PropModel::Mesh* mesh = PropModel::Get(name);
-			if (!mesh) continue;
-
-			Item item;
-			item.mesh = mesh;
-			XMStoreFloat4x4(&item.world, XMMatrixScaling(scale, scale, scale) * XMMatrixRotationY(yaw) * XMMatrixTranslation(x, y, z));
-			item.tint = XMFLOAT4(r, g, b, 1.0f);
-			float ex = (mesh->boundsMax.x - mesh->boundsMin.x) * scale;
-			float ey = (mesh->boundsMax.y - mesh->boundsMin.y) * scale;
-			float ez = (mesh->boundsMax.z - mesh->boundsMin.z) * scale;
-			item.center = XMFLOAT3(x, y + ey * 0.5f, z);
-			item.radius = 0.5f * sqrtf(ex * ex + ey * ey + ez * ez);
-			m_Items.push_back(item);
+			AddItem(name, XMMatrixScaling(scale, scale, scale) * XMMatrixRotationY(yaw) * XMMatrixTranslation(x, y, z), XMFLOAT4(r, g, b, 1.0f));
+		}
+		else if (type == 'n')
+		{
+			char name[128] = {};
+			float x, y, z, yaw, sx, sy, sz;
+			if (sscanf(line, " n %127s %f %f %f %f %f %f %f", name, &x, &y, &z, &yaw, &sx, &sy, &sz) != 8) continue;
+			AddItem(name, XMMatrixScaling(sx, sy, sz) * XMMatrixRotationY(yaw) * XMMatrixTranslation(x, y, z), XMFLOAT4(1.0f, 1.0f, 1.0f, 1.0f));
+		}
+		else if (type == 'i')
+		{
+			Interact it;
+			if (sscanf(line, " i %d %f %f %f %f %f", &it.id, &it.position.x, &it.position.y, &it.position.z, &it.yaw, &it.radius) == 6) m_Interacts.push_back(it);
+		}
+		else if (type == 'e')
+		{
+			Exit e;
+			if (sscanf(line, " e %d %d %f %f %f", &e.place, &e.spawn, &e.x, &e.z, &e.radius) == 5) m_Exits.push_back(e);
+		}
+		else if (type == 'g')
+		{
+			GoblinSpawn g;
+			if (sscanf(line, " g %d %f %f %f", &g.type, &g.x, &g.z, &g.yaw) == 4) m_Goblins.push_back(g);
+		}
+		else if (type == 's')
+		{
+			Sparkle sp;
+			if (sscanf(line, " s %f %f %f %f %f %f %f", &sp.position.x, &sp.position.y, &sp.position.z, &sp.size,
+				&sp.color.x, &sp.color.y, &sp.color.z) == 7) m_Sparkles.push_back(sp);
 		}
 		else if (type == 'c')
 		{
@@ -74,21 +123,37 @@ bool PropLayout::Load(const char* path)
 			if (sscanf(line, " l %f %f %f %f %f %f %f", &lamp.position.x, &lamp.position.y, &lamp.position.z,
 				&lamp.color.x, &lamp.color.y, &lamp.color.z, &lamp.range) == 7) m_Lamps.push_back(lamp);
 		}
+		else if (type == 'k')
+		{
+			Camera::Blocker b;
+			if (sscanf(line, " k %f %f %f %f %f %f", &b.minX, &b.minY, &b.minZ, &b.maxX, &b.maxY, &b.maxZ) == 6) m_Blockers.push_back(b);
+		}
 	}
 	fclose(file);
 	return !m_Items.empty();
 }
 
-void PropLayout::Draw(const XMFLOAT3& eye) const
+void PropLayout::Draw(const XMFLOAT3& eye, const XMFLOAT3& forward) const
 {
 	const XMFLOAT3 noGlow(0.0f, 0.0f, 0.0f);
+	const bool cull = (forward.x != 0.0f || forward.y != 0.0f || forward.z != 0.0f);
 	for (const Item& item : m_Items)
 	{
+		float dx = item.center.x - eye.x;
+		float dy = item.center.y - eye.y;
+		float dz = item.center.z - eye.z;
 		if (item.radius < kSmallRadius)
 		{
-			float dx = item.center.x - eye.x;
-			float dz = item.center.z - eye.z;
 			if (dx * dx + dz * dz > kSmallDrawDistance * kSmallDrawDistance) continue;
+		}
+		if (cull)
+		{
+			// ãÖÇ∆â~Ç∑Ç¢: íÜêSÇ™â~Ç∑Ç¢ÇÃñ Ç©ÇÁÇ«ÇÍÇæÇØäOÇ…Ç†ÇÈÇ©(ãÖÇÃîºåaÇÊÇËäOÇ»ÇÁå©Ç¶Ç»Ç¢)
+			float along = dx * forward.x + dy * forward.y + dz * forward.z;
+			float dist2 = dx * dx + dy * dy + dz * dz;
+			float perp2 = dist2 - along * along;
+			float perp = (perp2 > 0.0f) ? sqrtf(perp2) : 0.0f;
+			if (perp * kConeCos - along * kConeSin > item.radius) continue;
 		}
 		PropModel::DrawMesh(item.mesh, XMLoadFloat4x4(&item.world), item.tint, noGlow);
 	}
@@ -100,6 +165,16 @@ void PropLayout::DrawFires(float time) const
 	for (size_t i = 0; i < m_Fires.size(); i++)
 	{
 		FireFx::AddFlame(m_Fires[i].position, m_Fires[i].size, time, (int)i * 7 + 3);
+	}
+}
+
+void PropLayout::DrawSparkles(float time) const
+{
+	for (size_t i = 0; i < m_Sparkles.size(); i++)
+	{
+		const Sparkle& s = m_Sparkles[i];
+		float k = 0.75f + 0.25f * sinf(time * 3.1f + (float)i * 1.7f);
+		FireFx::AddSprite(s.position, s.size, XMFLOAT3(s.color.x * k, s.color.y * k, s.color.z * k));
 	}
 }
 
