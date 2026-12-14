@@ -12,6 +12,7 @@
 //     e 行き先 出る場所 x z 半径                    出入口(world.h の番号)
 //     g 種類 x z 向き                              ゴブリン(0=剣士 1=投石兵)
 //     s x y z 大きさ r g b                         光の粒(ろうそく・光るキノコなど。FireFx)
+//     h minX minZ maxX maxZ y0 y1 向き              歩ける高さ(0 = 平らに y0 / 1 = x 方向に y0→y1 / 2 = z 方向に y0→y1 の坂・石段)
 //   # から後ろはコメント。
 #pragma once
 
@@ -30,6 +31,7 @@ public:
 	struct Exit { int place; int spawn; float x, z, radius; };
 	struct GoblinSpawn { int type; float x, z, yaw; };
 	struct Sparkle { XMFLOAT3 position; float size; XMFLOAT3 color; };
+	struct Height { float minX, minZ, maxX, maxZ, y0, y1; int axis; };
 
 private:
 	struct Item
@@ -49,6 +51,7 @@ private:
 	std::vector<Exit> m_Exits;
 	std::vector<GoblinSpawn> m_Goblins;
 	std::vector<Sparkle> m_Sparkles;
+	std::vector<Height> m_Heights;
 
 	void AddItem(const char* name, const XMMATRIX& world, const XMFLOAT4& tint);
 
@@ -72,4 +75,6 @@ public:
 	// 光の粒を FireFx に足す(FireFx::Begin/End は呼ぶ側で)
 	void DrawSparkles(float time) const;
 	size_t GetItemCount() const { return m_Items.size(); }
+	// その場所の地面の高さ(h 行の中で一番高い物。どれにも入っていなければ 0)
+	float GetGroundHeight(float x, float z) const;
 };

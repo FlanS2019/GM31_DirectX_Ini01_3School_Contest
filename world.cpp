@@ -5,8 +5,14 @@
 #include "town.h"
 #include "forest.h"
 #include "interior.h"
+#include "city.h"
+
+#include "Player.h"
 
 int World::s_Spawn = -1;
+int World::s_Here = -1;
+World::Location World::s_Resume = {};
+bool World::s_ResumePending = false;
 
 namespace
 {
@@ -24,31 +30,95 @@ namespace
 		{ 10, 0.0f, 41.0f, XM_PI },            // X: –k‚Ì“üŒû
 		{ 20, 0.0f, -1.4f, 0.0f },             // ƒxƒ“‚Ì‰Æ‚Ì’†
 		{ 30, 0.0f, -1.4f, 0.0f },             // ƒZƒ‰‚Ì‰Æ‚Ì’†
+		{ 40, -37.0f, 0.0f, XM_PIDIV2 },       // ŒğˆÕ“ss: ¼–å‚Ì“à‘¤(“Œ‚ğŒü‚­)
+		{ 41, 35.5f, -62.0f, -XM_PIDIV2 },     // ‘Œ´: “Œ‚ÌŠX“¹‚Ì“üŒû(¼‚ğŒü‚­)
+		{ 50, 0.0f, -2.4f, 0.0f },             // h‰®‚Ì’†
+		{ 51, 12.0f, 12.7f, XM_PI },           // ŒğˆÕ“ss: h‰®‚Ì‘O(‚‘ä‚Ìã)
+		{ 52, 0.0f, -1.4f, 0.0f },             // El‚Ì‰Æ‚Ì’†
+		{ 53, -35.0f, 12.8f, XM_PI },          // ŒğˆÕ“ss: El‚Ì‰Æ‚Ì‘O
 	};
+}
+
+void World::ChangeTo(int place, float fade)
+{
+	switch (place)
+	{
+	case ForestPlace:
+		Manager::ChangeScene<Forest>(fade > 0.0f ? fade : 0.6f);
+		break;
+	case CityPlace:
+		Manager::ChangeScene<City>(fade > 0.0f ? fade : 0.7f);
+		break;
+	case HouseA:
+	case HouseB:
+	case HouseC:
+	case HouseD:
+		Interior::SetHouse(place == HouseA ? 0 : place == HouseB ? 1 : place == HouseC ? 2 : 3);
+		Manager::ChangeScene<Interior>(fade > 0.0f ? fade : 0.45f);
+		break;
+	default:
+		Manager::ChangeScene<Town>(fade > 0.0f ? fade : 0.6f);
+		break;
+	}
 }
 
 void World::Go(int place, int spawn)
 {
 	if (Manager::IsChangingScene()) return;
 	s_Spawn = spawn;
-	switch (place)
+	s_ResumePending = false;
+	ChangeTo(place, 0.0f);
+}
+
+void World::CaptureLocation()
+{
+	if (s_Here < 0) return;   // ƒ{ƒXí’†‚È‚Ç: ‘O‚É‹L˜^‚µ‚½êŠ‚Ì‚Ü‚Ü
+	Player* player = Manager::GetGameObject<Player>();
+	if (!player) return;
+	Vector3 p = player->GetPosition();
+	s_Resume.valid = 1;
+	s_Resume.place = s_Here;
+	s_Resume.x = p.x;
+	s_Resume.y = p.y;
+	s_Resume.z = p.z;
+	s_Resume.yaw = player->GetYaw();
+}
+
+void World::SetResumePlace(int place, float x, float z, float yaw)
+{
+	s_Resume.valid = 1;
+	s_Resume.place = place;
+	s_Resume.x = x;
+	s_Resume.y = 0.0f;
+	s_Resume.z = z;
+	s_Resume.yaw = yaw;
+}
+
+void World::Resume(float fade)
+{
+	if (!HasResume())
 	{
-	case ForestPlace:
-		Manager::ChangeScene<Forest>(0.6f);
-		break;
-	case HouseA:
-	case HouseB:
-		Interior::SetHouse(place == HouseA ? 0 : 1);
-		Manager::ChangeScene<Interior>(0.45f);
-		break;
-	default:
-		Manager::ChangeScene<Town>(0.6f);
-		break;
+		Manager::ChangeScene<Town>(fade);
+		return;
 	}
+	s_Spawn = -1;
+	s_ResumePending = true;
+	int place = s_Resume.place;
+	if (place < TownPlace || place > HouseD || place == SealGate) place = TownPlace;
+	ChangeTo(place, fade);
 }
 
 bool World::TakeSpawn(Vector3& outPosition, float& outYaw)
 {
+	if (s_ResumePending)
+	{
+		// ƒZ[ƒu‚µ‚½êŠ‚©‚çÄŠJ
+		s_ResumePending = false;
+		s_Spawn = -1;
+		outPosition = Vector3(s_Resume.x, s_Resume.y, s_Resume.z);
+		outYaw = s_Resume.yaw;
+		return true;
+	}
 	int id = s_Spawn;
 	s_Spawn = -1;
 	for (const SpawnPoint& s : kSpawns)
@@ -63,9 +133,12 @@ bool World::TakeSpawn(Vector3& outPosition, float& outYaw)
 
 const char* World::ExitPrompt(int place, int spawn)
 {
+	if (spawn == 51 || spawn == 53) return "ŠO‚Öo‚é";   // ŒğˆÕ“ss‚Ì‰Æ‚Ì’† ¨ ŠO
 	if (place == ForestPlace) return "[‚¢X‚Ö“ü‚é";
 	if (place == SealGate) return "••ˆó‚Ì–å‚ğ‚­‚®‚é";
-	if (place == HouseA || place == HouseB) return "“ü‚é";
+	if (place == CityPlace) return "“Œ‚ÌŠX“¹‚Ö(ŒğˆÕ“ssƒŠ[ƒxƒ‹ƒg)";
+	if (spawn == 41) return "‘Œ´‚Ö–ß‚é";
+	if (place == HouseA || place == HouseB || place == HouseC || place == HouseD) return "“ü‚é";
 	if (spawn == 1) return "‘Œ´‚Ö–ß‚é";
 	return "ŠO‚Öo‚é";
 }

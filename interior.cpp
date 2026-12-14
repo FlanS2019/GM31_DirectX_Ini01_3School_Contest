@@ -23,6 +23,7 @@ int Interior::s_House = 0;
 
 void Interior::Init()
 {
+	World::SetHere(World::HouseA + ((s_House >= 0 && s_House < 4) ? s_House : 0));   // セーブした時に再開する場所
 	GameTime::Reset();
 	Arena::SetTown(true);
 
@@ -32,7 +33,10 @@ void Interior::Init()
 	light->SetDiffuse(XMFLOAT4(0.45f, 0.40f, 0.36f, 1.0f));
 	light->SetAmbient(XMFLOAT4(0.42f, 0.36f, 0.32f, 1.0f));
 
-	FieldMap::Prepare(s_House == 0 ? "model\\layout\\house_a.txt" : "model\\layout\\house_b.txt", false);
+	static const char* const kFiles[4] = { "model\\layout\\house_a.txt", "model\\layout\\house_b.txt", "model\\layout\\house_c.txt", "model\\layout\\house_d.txt" };
+	static const char* const kNames[4] = { "ベンの家", "セラの家", "宿屋「金の杯亭」", "職人の家" };
+	int house = (s_House >= 0 && s_House < 4) ? s_House : 0;
+	FieldMap::Prepare(kFiles[house], false);
 	Manager::AddGameObject<FieldMap>();
 
 	Vector3 spawn(0.0f, 0.0f, -1.4f);
@@ -59,7 +63,7 @@ void Interior::Init()
 	Manager::AddGameObject<SettingsScreen>();
 	Manager::AddGameObject<PauseMenu>();
 
-	TownUI::ShowAreaTitle(s_House == 0 ? "ベンの家" : "セラの家", nullptr);
+	TownUI::ShowAreaTitle(kNames[house], nullptr);
 	Input::SetMouseCaptureEnabled(true);
 }
 

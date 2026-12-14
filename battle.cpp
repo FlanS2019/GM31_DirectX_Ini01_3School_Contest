@@ -17,6 +17,8 @@
 #include "battleHud.h"
 #include "subtitle.h"
 #include "pauseMenu.h"
+#include "townMap.h"
+#include "world.h"
 #include "settingsScreen.h"
 #include "menuSound.h"
 #include "title.h"
@@ -712,6 +714,41 @@ void Battle::UpdateEndMenu()
 	const int count = s_EndConfirmQuit ? 2 : 3;
 	const int rowOffset = s_EndConfirmQuit ? 1 : 0;
 
+	// 自動セーブの表示中(タイトルへ / 終了の直前)は何も受けつけない
+	PauseMenu* pause = Manager::GetGameObject<PauseMenu>();
+	if (pause && pause->IsAutoSaving()) return;
+
+	// 中ボスを倒した後: このエリアの記録を合計に足し、物語を次の段階へ(町へ戻る・タイトルへ・終了のどれでも)
+	auto applyAreaClear = [&]()
+	{
+		Player* player = Manager::GetGameObject<Player>();
+		GameFlow::Record r;
+		r.time = s_BattleTime;
+		if (player)
+		{
+			r.damageDealt = player->GetTotalDamage();
+			r.damageTaken = player->GetDamageTaken();
+			r.maxCombo = player->GetMaxCombo();
+			r.parries = player->GetParryCount();
+			r.dodges = player->GetDodgeSuccessCount();
+		}
+		GameFlow::ClearStage(r);
+		Progress::AddRunes(100);
+		Progress::SetStory(s_Stage == GameFlow::Area1 ? Progress::ToStage2 : Progress::ToFinal);
+		TownUI::SetArrivalMessage(s_Stage == GameFlow::Area1
+			? "封印の核を取り戻した ── 町長に報告しよう"
+			: "二つ目の核を取り戻した ── 町長に報告しよう");
+		World::SetResumePlace(World::TownPlace, TownMap::kSpawn.x, TownMap::kSpawn.z, TownMap::kSpawnYaw);   // 続きは町の広場から
+	};
+	// タイトルへ / 終了: 自動セーブしてから(「自動セーブしました」を出す)
+	auto autoSaveExit = [&](bool quit)
+	{
+		if (s_EndMenu == EndMenu::AreaClear) applyAreaClear();
+		if (pause) pause->StartAutoSaveExit(quit);
+		else if (quit) PostQuitMessage(0);
+		else Manager::ChangeScene<Title>(0.8f);
+	};
+
 	// マウス: 一度動かすまでは反応しない(攻撃の連打がそのまま決定にならないように)
 	int mx = Input::GetMouseX();
 	int my = Input::GetMouseY();
@@ -765,7 +802,7 @@ void Battle::UpdateEndMenu()
 	{
 		if (s_EndSelected == 1)
 		{
-			PostQuitMessage(0);
+			autoSaveExit(true);
 		}
 		else
 		{
@@ -780,25 +817,8 @@ void Battle::UpdateEndMenu()
 	case 0:
 		if (s_EndMenu == EndMenu::AreaClear)
 		{
-			// このエリアの記録を合計に足して、次のエリアへ
-			Player* player = Manager::GetGameObject<Player>();
-			GameFlow::Record r;
-			r.time = s_BattleTime;
-			if (player)
-			{
-				r.damageDealt = player->GetTotalDamage();
-				r.damageTaken = player->GetDamageTaken();
-				r.maxCombo = player->GetMaxCombo();
-				r.parries = player->GetParryCount();
-				r.dodges = player->GetDodgeSuccessCount();
-			}
-			GameFlow::ClearStage(r);
-			// ステージクリアの確定報酬と、物語を次の段階へ(町長の話・店の品ぞろえが変わる)
-			Progress::AddRunes(100);
-			Progress::SetStory(s_Stage == GameFlow::Area1 ? Progress::ToStage2 : Progress::ToFinal);
-			TownUI::SetArrivalMessage(s_Stage == GameFlow::Area1
-				? "封印の核を取り戻した ── 町長に報告しよう"
-				: "二つ目の核を取り戻した ── 町長に報告しよう");
+			// このエリアの記録を合計に足して、次のエリアへ(町長の話・店の品ぞろえが変わる)
+			applyAreaClear();
 			Manager::ChangeScene<Town>(0.9f);
 			break;
 		}
@@ -815,7 +835,7 @@ void Battle::UpdateEndMenu()
 		break;
 	case 1:
 		if (s_EndMenu == EndMenu::Defeat) Manager::ChangeScene<Town>(0.8f); // 町で準備し直す
-		else Manager::ChangeScene<Title>(0.8f);
+		else autoSaveExit(false);
 		break;
 	case 2: // ゲームを終了(確認へ。誤操作防止のためデフォルトは「いいえ」)
 		s_EndConfirmQuit = true;

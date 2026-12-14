@@ -352,6 +352,7 @@ namespace
 }
 
 const std::vector<Player::Collider>* Player::s_Colliders = nullptr;
+float (*Player::s_GroundFn)(float x, float z) = nullptr;
 
 void Player::ApplyWeaponStyle(BlockStyle& style)
 {
@@ -383,6 +384,23 @@ void Player::ApplyWeaponStyle(BlockStyle& style)
 		style.bladeEdgeEmission = XMFLOAT3(0.55f, 0.10f, 0.03f);
 		style.guard = XMFLOAT4(0.25f, 0.22f, 0.24f, 1.0f);
 		style.grip = XMFLOAT4(0.30f, 0.06f, 0.05f, 1.0f);
+		break;
+	case Progress::HolySword:
+		// 聖剣アストレア: 白金の刃と金の鍔、淡く光る
+		style.blade = XMFLOAT4(0.95f, 0.93f, 0.82f, 1.0f);
+		style.bladeEmission = XMFLOAT3(0.10f, 0.09f, 0.05f);
+		style.bladeEdge = XMFLOAT4(1.0f, 0.95f, 0.75f, 1.0f);
+		style.bladeEdgeEmission = XMFLOAT3(0.45f, 0.38f, 0.16f);
+		style.guard = XMFLOAT4(0.98f, 0.80f, 0.30f, 1.0f);
+		style.grip = XMFLOAT4(0.92f, 0.90f, 0.86f, 1.0f);
+		break;
+	case Progress::SiegeBlade:
+		// 破城の大剣: 鈍い鉄の塊に、溶けた鉄のような橙の縁
+		style.blade = XMFLOAT4(0.34f, 0.33f, 0.36f, 1.0f);
+		style.bladeEdge = XMFLOAT4(1.0f, 0.55f, 0.15f, 1.0f);
+		style.bladeEdgeEmission = XMFLOAT3(0.60f, 0.25f, 0.04f);
+		style.guard = XMFLOAT4(0.30f, 0.26f, 0.22f, 1.0f);
+		style.grip = XMFLOAT4(0.20f, 0.12f, 0.08f, 1.0f);
 		break;
 	default:
 		break;
@@ -617,7 +635,7 @@ void Player::Update()
 	// 移動の反映 + アリーナの見えない壁 + ボスとの押し合い
 	m_Position += (m_Velocity + m_Push) * dt;
 	m_Push = m_Push * (1.0f - Saturate(6.0f * dt));
-	m_Position.y = 0.0f;
+	m_Position.y = GroundAt(m_Position.x, m_Position.z);   // 高台・石段の上では、その高さに立つ
 	if (m_TownMode || m_FieldMode)
 	{
 		// 町・町の外: 建物・柵・木の箱から押し出す(円と箱の当たり)
@@ -1135,7 +1153,7 @@ void Player::ApplyHitGoblin(const AttackData& a, Goblin* goblin, const Vector3& 
 	if (dir.length() < 0.001f) dir = Vector3(sinf(m_Yaw), 0.0f, cosf(m_Yaw));
 	dir.normalize();
 
-	float damage = kPlayerBaseAttack * a.damageMul * Progress::GetEquippedInfo().damage * RandomRange(0.95f, 1.05f);
+	float damage = kPlayerBaseAttack * a.damageMul * Progress::GetEquippedDamageMul() * RandomRange(0.95f, 1.05f);
 	bool counter = (m_CounterTimer > 0.0f);
 	if (counter) damage *= 1.5f;
 	if (m_WitchActive) damage *= kWitchDamageBonus;
@@ -1183,7 +1201,7 @@ void Player::ApplyHitMinion(const AttackData& a, Minion* minion, const Vector3& 
 	if (dir.length() < 0.001f) dir = Vector3(sinf(m_Yaw), 0.0f, cosf(m_Yaw));
 	dir.normalize();
 
-	float damage = kPlayerBaseAttack * a.damageMul * damageScale * Progress::GetEquippedInfo().damage * RandomRange(0.95f, 1.05f);
+	float damage = kPlayerBaseAttack * a.damageMul * damageScale * Progress::GetEquippedDamageMul() * RandomRange(0.95f, 1.05f);
 	bool counter = (m_CounterTimer > 0.0f);
 	if (counter) damage *= 1.5f;
 	if (m_WitchActive) damage *= kWitchDamageBonus;
@@ -1239,7 +1257,7 @@ void Player::ApplyHit(const AttackData& a, const Vector3& hitPoint, float damage
 	if (dir.length() < 0.001f) dir = Vector3(sinf(m_Yaw), 0.0f, cosf(m_Yaw));
 	dir.normalize();
 
-	float damage = kPlayerBaseAttack * a.damageMul * damageScale * Progress::GetEquippedInfo().damage * RandomRange(0.95f, 1.05f);
+	float damage = kPlayerBaseAttack * a.damageMul * damageScale * Progress::GetEquippedDamageMul() * RandomRange(0.95f, 1.05f);
 	float breakValue = a.breakValue * damageScale * Progress::GetEquippedInfo().breakMul;
 
 	// ジャスト回避のスロー中はダメージと体勢崩しにボーナス
@@ -2123,6 +2141,8 @@ XMFLOAT3 Player::UltEnergyColor() const
 	case Progress::Greatsword:   return XMFLOAT3(1.0f, 0.55f, 0.20f);
 	case Progress::KnightSword:  return XMFLOAT3(0.45f, 0.70f, 1.0f);
 	case Progress::BlackCleaver: return XMFLOAT3(1.0f, 0.18f, 0.08f);
+	case Progress::HolySword:    return XMFLOAT3(1.0f, 0.90f, 0.55f);
+	case Progress::SiegeBlade:   return XMFLOAT3(1.0f, 0.50f, 0.10f);
 	default:                     return XMFLOAT3(0.75f, 0.92f, 1.0f);
 	}
 }

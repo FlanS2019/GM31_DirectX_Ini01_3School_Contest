@@ -8,7 +8,7 @@
 class Interior : public Scene
 {
 private:
-	static int s_House;   // 0 = ƒxƒ“‚Ì‰Æ / 1 = ƒZƒ‰‚Ì‰Æ
+	static int s_House;   // 0 = ƒxƒ“‚Ì‰Æ / 1 = ƒZƒ‰‚Ì‰Æ / 2 = h‰®(ŒğˆÕ“ss) / 3 = El‚Ì‰Æ(ŒğˆÕ“ss)
 
 public:
 	static void SetHouse(int house) { s_House = house; }

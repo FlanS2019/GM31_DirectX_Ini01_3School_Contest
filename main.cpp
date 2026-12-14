@@ -1,4 +1,6 @@
 #include "main.h"
+#include "world.h"
+#include "save.h"
 #include "manager.h"
 #include "audio.h"
 #include "gameSettings.h"
@@ -129,6 +131,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
 	switch(uMsg)
 	{
+	case WM_CLOSE:
+		// DREADBLADE: ウィンドウの×で閉じた時も、町・森・家の中にいれば今の場所を自動で記録する
+		if (World::GetHere() >= 0 && SaveSystem::GetSlot() >= 0) SaveSystem::Save();
+		break;
 	case WM_DESTROY:
 		PostQuitMessage(0);
 		break;

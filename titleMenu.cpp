@@ -17,6 +17,7 @@
 #include "town.h"
 #include "progress.h"
 #include "save.h"
+#include "world.h"
 #include <cstdio>
 #include <cstring>
 #include <cmath>
@@ -175,6 +176,7 @@ void TitleMenu::StartGame(bool loaded)
 	{
 		GameFlow::StartNewGame(); // STAGE1から
 		Progress::NewGame();      // 持ち物・物語も最初から(町のプロローグへ)
+		World::ClearResume();
 	}
 	BattleSound::PlayGlobal(BattleSe::Impact, 0.62f, 1.0f);
 	BattleSound::PlayGlobal(BattleSe::HitHeavy, 0.75f, 0.7f);
@@ -254,7 +256,8 @@ void TitleMenu::Update()
 		if (!m_SceneRequested && m_StartTimer >= kStartDelay)
 		{
 			m_SceneRequested = true;
-			Manager::ChangeScene<Town>(0.8f);
+			// つづきから: 最後に記録した場所から(無ければ町の広場)
+			World::Resume(0.8f);
 		}
 		return;
 	}

@@ -1,0 +1,85 @@
+# DREADBLADE: craftsman house interior (tools/interior25.py)
+m mv_wall_unevenbrick_straight -3.000 0.000 -3.000 0.0000 1.000
+m mv_wall_unevenbrick_door_round -1.000 0.000 -3.000 0.0000 1.000
+m mv_doorframe_round_brick -1.000 0.000 -3.000 0.0000 1.000
+m mv_door_1_round -1.513 0.000 -3.000 0.0000 1.000
+m mv_wall_unevenbrick_window_thin_round 1.000 0.000 -3.000 0.0000 1.000
+m mv_window_thin_round1 1.000 0.000 -3.000 0.0000 1.000
+m mv_wall_unevenbrick_straight 3.000 0.000 -3.000 0.0000 1.000
+m mv_wall_unevenbrick_straight 3.000 0.000 3.000 3.1416 1.000
+m mv_wall_unevenbrick_window_wide_round 1.000 0.000 3.000 3.1416 1.000
+m mv_window_wide_round1 1.000 0.000 3.000 3.1416 1.000
+m mv_wall_unevenbrick_window_wide_round -1.000 0.000 3.000 3.1416 1.000
+m mv_window_wide_round1 -1.000 0.000 3.000 3.1416 1.000
+m mv_wall_unevenbrick_straight -3.000 0.000 3.000 3.1416 1.000
+m mv_wall_unevenbrick_straight -4.000 0.000 2.000 1.5708 1.000
+m mv_wall_unevenbrick_window_wide_round -4.000 0.000 0.000 1.5708 1.000
+m mv_window_wide_round1 -4.000 0.000 0.000 1.5708 1.000
+m mv_wall_unevenbrick_straight -4.000 0.000 -2.000 1.5708 1.000
+m mv_wall_unevenbrick_straight 4.000 0.000 -2.000 -1.5708 1.000
+m mv_wall_unevenbrick_window_wide_round 4.000 0.000 0.000 -1.5708 1.000
+m mv_window_wide_round1 4.000 0.000 0.000 -1.5708 1.000
+m mv_wall_unevenbrick_straight 4.000 0.000 2.000 -1.5708 1.000
+m mv_corner_exterior_brick -4.000 0.000 -3.000 0.0000 1.000
+m mv_corner_exterior_brick 4.000 0.000 -3.000 -1.5708 1.000
+m mv_corner_exterior_brick 4.000 0.000 3.000 3.1416 1.000
+m mv_corner_exterior_brick -4.000 0.000 3.000 1.5708 1.000
+m mv_floor_woodlight -3.000 0.020 -2.000 0.0000 1.000
+m mv_floor_wooddark -3.000 2.980 -2.000 0.0000 1.000
+m mv_floor_woodlight -3.000 0.020 0.000 0.0000 1.000
+m mv_floor_wooddark -3.000 2.980 0.000 0.0000 1.000
+m mv_floor_woodlight -3.000 0.020 2.000 0.0000 1.000
+m mv_floor_wooddark -3.000 2.980 2.000 0.0000 1.000
+m mv_floor_woodlight -1.000 0.020 -2.000 0.0000 1.000
+m mv_floor_wooddark -1.000 2.980 -2.000 0.0000 1.000
+m mv_floor_woodlight -1.000 0.020 0.000 0.0000 1.000
+m mv_floor_wooddark -1.000 2.980 0.000 0.0000 1.000
+m mv_floor_woodlight -1.000 0.020 2.000 0.0000 1.000
+m mv_floor_wooddark -1.000 2.980 2.000 0.0000 1.000
+m mv_floor_woodlight 1.000 0.020 -2.000 0.0000 1.000
+m mv_floor_wooddark 1.000 2.980 -2.000 0.0000 1.000
+m mv_floor_woodlight 1.000 0.020 0.000 0.0000 1.000
+m mv_floor_wooddark 1.000 2.980 0.000 0.0000 1.000
+m mv_floor_woodlight 1.000 0.020 2.000 0.0000 1.000
+m mv_floor_wooddark 1.000 2.980 2.000 0.0000 1.000
+m mv_floor_woodlight 3.000 0.020 -2.000 0.0000 1.000
+m mv_floor_wooddark 3.000 2.980 -2.000 0.0000 1.000
+m mv_floor_woodlight 3.000 0.020 0.000 0.0000 1.000
+m mv_floor_wooddark 3.000 2.980 0.000 0.0000 1.000
+m mv_floor_woodlight 3.000 0.020 2.000 0.0000 1.000
+m mv_floor_wooddark 3.000 2.980 2.000 0.0000 1.000
+m fp_workbench 2.000 0.000 2.300 0.0000 1.000
+m fp_anvil -0.600 0.030 2.200 0.2000 1.000
+m fp_weaponstand -1.800 0.000 2.300 0.0000 1.000
+m fp_peg_rack 0.800 1.600 2.680 0.0000 1.000
+m fp_bed_twin1 -3.100 0.000 1.600 0.0000 1.000
+m fp_table_large 0.600 0.000 -0.700 0.0000 1.000
+m fp_chair_1 0.600 0.000 -1.600 3.1416 1.000
+m fp_stool -0.700 0.000 -0.700 0.0000 1.000
+m fp_candlestick 1.100 0.815 -0.700 0.0000 1.000
+m fp_mug 0.200 0.815 -0.600 0.5000 1.000
+m fp_barrel -3.300 0.000 -2.300 0.0000 1.000
+m fp_farmcrate_empty -2.500 0.000 -2.400 0.3000 1.000
+c -5.00 -4.00 5.00 -2.65
+c -5.00 2.65 5.00 4.00
+c -5.00 -4.00 -3.65 4.00
+c 3.65 -4.00 5.00 4.00
+c 1.00 1.85 3.00 2.75
+c -1.10 1.85 -0.10 2.55
+c -2.30 1.95 -1.30 2.65
+c -3.70 0.55 -2.50 2.65
+c -0.50 -1.20 1.70 -0.20
+c -3.75 -2.75 -2.85 -1.85
+c -2.90 -2.75 -2.10 -2.05
+c 2.90 -1.50 3.90 -0.50
+l 0.60 2.40 -0.40 1.40 1.00 0.55 7.0
+l 1.20 2.00 2.00 1.20 0.60 0.25 4.5
+k -5.00 -1.00 -4.00 5.00 5.00 -2.80
+k -5.00 -1.00 2.80 5.00 5.00 4.00
+k -5.00 -1.00 -4.00 -3.80 5.00 4.00
+k 3.80 -1.00 -4.00 5.00 5.00 4.00
+k -5.00 2.85 -4.00 5.00 5.00 4.00
+i 6 3.400 0.000 -1.000 -1.5708 1.50
+i 26 -1.800 0.000 1.600 0.0000 1.30
+e 5 53 0.00 -2.40 1.20
+s 1.10 1.25 -0.70 0.30 1.00 0.70 0.30

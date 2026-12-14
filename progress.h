@@ -19,6 +19,8 @@ public:
 		Greatsword,  // ‘åŒ•: ’x‚¢‚ª‚ˆÐ—ÍA‘Ì¨‚ð•ö‚µ‚â‚·‚¢
 		KnightSword, // ‹RŽm‚Ì’·Œ•: Œ•‚ÌãˆÊ(_“a‚ÖŒü‚©‚¤ ‚É“ü‰×)
 		BlackCleaver,// •“S‚Ì‘åŒ•: ‘åŒ•‚ÌãˆÊ(••ˆó‚ÌŠÔ‚ÖŒü‚©‚¤ ‚É“ü‰×)
+		HolySword,   // ¹Œ•ƒAƒXƒgƒŒƒA: ŒðˆÕ“sŽs‚ÌÅãˆÊ‚ÌŒ•(ƒ‰ƒXƒ{ƒXíŒü‚¯)
+		SiegeBlade,  // ”jé‚Ì‘åŒ•: ŒðˆÕ“sŽs‚ÌÅãˆÊ‚Ì‘åŒ•(ƒ‰ƒXƒ{ƒXíŒü‚¯)
 		WeaponCount
 	};
 	struct WeaponInfo
@@ -37,6 +39,7 @@ public:
 		const char* speedText;
 		int unlockStory;     // “X‚É•À‚Ô•¨Œê‚Ì’iŠK(Story)
 		bool heavy;          // ‘åŒ•‚Ì’‡ŠÔ(Œ©‚½–ÚE¡Œã‚Ì•KŽE‹Z‚Ì‰‰o‚Ì•ª‚¯•û‚ÉŽg‚¤)
+		int shopMask;        // •À‚Ô“X: 1 = ÅŒã‚Ì’¬ / 2 = ŒðˆÕ“sŽs / 3 = —¼•û
 	};
 
 	// ---- –h‹ï(’Ç‰Á‰üCEÅI‹­‰»ŽwŽ¦‘ 5Í) ----
@@ -46,6 +49,8 @@ public:
 		LeatherArmor,        // Šv‚ÌŠZ
 		ChainMail,           // |‚Ì½›çŽq
 		KnightPlate,         // ‹RŽm‚ÌŠZ
+		DragonScale,         // —³—Ø‚ÌŠZ(ŒðˆÕ“sŽs)
+		HolyPlate,           // ¹‹RŽm‚ÌŠZ(ŒðˆÕ“sŽsEƒ‰ƒXƒ{ƒXíŒü‚¯)
 		ArmorCount
 	};
 	struct ArmorInfo
@@ -58,6 +63,7 @@ public:
 		int unlockStory;
 		// Œ©‚½–Ú(ƒuƒƒbƒN‚ÌF)
 		XMFLOAT4 torso, sleeve, trim, legs, boots;
+		int shopMask;        // •À‚Ô“X: 1 = ÅŒã‚Ì’¬ / 2 = ŒðˆÕ“sŽs / 3 = —¼•û
 	};
 
 	// ---- “¹‹ï ----
@@ -109,6 +115,7 @@ private:
 	static bool s_Owned[WeaponCount];
 	static int s_Equipped;
 	static bool s_ArmorOwned[ArmorCount];
+	static int s_WeaponLevel[WeaponCount];   // ’b–è‰®‚Å’b‚¦‚½’iŠK(0`kMaxWeaponLevel)
 	static bool s_SpecialOwned[SpecialCount];
 	static int s_SpecialSelected;
 	static int s_ArmorEquipped;
@@ -142,6 +149,14 @@ public:
 	};
 	static void Export(Snapshot& out);
 	static void Import(const Snapshot& in);   // ”ÍˆÍŠO‚Ì’l‚Í’¼‚µ‚ÄŽæ‚èž‚Þ(‰ó‚ê‚½ƒf[ƒ^‚Å—Ž‚¿‚È‚¢‚æ‚¤‚É)
+	// ƒZ[ƒu‚Ì”Å2‚Å‘‚¦‚½•ª(”Å1‚Ìƒf[ƒ^‚ð“Ç‚ñ‚¾Žž‚Í‘S•” 0)
+	struct SnapshotExt
+	{
+		int weaponLevel[16];
+		int reserved[16];
+	};
+	static void ExportExt(SnapshotExt& out);
+	static void ImportExt(const SnapshotExt& in);
 	static float GetPlayTime() { return s_PlayTime; }
 	static void AddPlayTime(float dt) { s_PlayTime += dt; }
 	// ƒfƒoƒbƒO: •¨Œê‚Ì’iŠK‚ð’¼ÚŒˆ‚ß‚é(ƒXƒe[ƒW‘I‘ð—p)
@@ -170,6 +185,14 @@ public:
 	static void Equip(int weapon) { if (IsOwned(weapon)) s_Equipped = weapon; }
 	static const WeaponInfo& GetWeaponInfo(int weapon);
 	static const WeaponInfo& GetEquippedInfo() { return GetWeaponInfo(s_Equipped); }
+
+	// ’b–è‰®: •Ší‚ð’b‚¦‚é(1’i‚²‚Æ‚ÉˆÐ—Í +8%)
+	static const int kMaxWeaponLevel = 3;
+	static int GetWeaponLevel(int weapon) { return (weapon >= 0 && weapon < WeaponCount) ? s_WeaponLevel[weapon] : 0; }
+	static int GetEnhanceCost(int weapon);          // ŽŸ‚Ì’iŠK‚Ö’b‚¦‚é’l’i(Å‘å‚È‚ç 0)
+	static bool EnhanceWeapon(int weapon);          // 1’iã‚°‚é(’l’i‚ÍŒÄ‚Ô‘¤‚Å•¥‚¤)
+	static float GetEquippedDamageMul() { return GetEquippedInfo().damage * (1.0f + 0.08f * GetWeaponLevel(s_Equipped)); }
+	static int GetEnhancedAttack(int weapon) { return (int)(GetWeaponInfo(weapon).attack * (1.0f + 0.08f * GetWeaponLevel(weapon)) + 0.5f); }
 
 	// –h‹ï
 	static bool IsArmorOwned(int armor) { return armor >= 0 && armor < ArmorCount && s_ArmorOwned[armor]; }

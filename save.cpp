@@ -2,6 +2,7 @@
 #include "main.h"
 #include "save.h"
 #include "progress.h"
+#include "world.h"
 #include "gameFlow.h"
 #include <cstdio>
 #include <cstring>
@@ -12,7 +13,7 @@ bool SaveSystem::s_Busy = false;
 namespace
 {
 	const char kMagic[4] = { 'D', 'B', 'S', 'V' };
-	const unsigned int kVersion = 1;   // 中身の形を変えたら上げる(古い版は「壊れている」扱いにして読まない)
+	const unsigned int kVersion = 3;   // 中身の形を変えたら上げる。版1(鍛冶の段階が無い)・版2(再開の場所が無い)も読める
 
 	struct Header
 	{
@@ -27,7 +28,11 @@ namespace
 		Progress::Snapshot progress;
 		GameFlow::Snapshot flow;
 		char savedAt[32];
+		Progress::SnapshotExt ext;   // 版2から
+		World::Location resume;      // 版3から: 続きから遊ぶ場所
 	};
+	const size_t kSizeV2 = sizeof(Payload) - sizeof(World::Location);
+	const size_t kSizeV1 = kSizeV2 - sizeof(Progress::SnapshotExt);
 
 	unsigned int Checksum(const void* data, size_t size)
 	{
@@ -53,12 +58,13 @@ namespace
 		if (fopen_s(&file, path, "rb") != 0 || !file) return false;
 		exists = true;
 		Header h{};
-		bool ok = fread(&h, sizeof(h), 1, file) == 1
-			&& memcmp(h.magic, kMagic, 4) == 0
-			&& h.version == kVersion
-			&& h.size == sizeof(Payload)
-			&& fread(&out, sizeof(Payload), 1, file) == 1
-			&& Checksum(&out, sizeof(Payload)) == h.checksum;
+		out = Payload{};
+		bool ok = fread(&h, sizeof(h), 1, file) == 1 && memcmp(h.magic, kMagic, 4) == 0;
+		size_t size = 0;
+		if (ok && h.version == kVersion && h.size == sizeof(Payload)) size = sizeof(Payload);
+		else if (ok && h.version == 2 && h.size == kSizeV2) size = kSizeV2;   // 古い版: 後ろの拡張部分は 0 のまま
+		else if (ok && h.version == 1 && h.size == kSizeV1) size = kSizeV1;
+		ok = ok && size > 0 && fread(&out, size, 1, file) == 1 && Checksum(&out, size) == h.checksum;
 		fclose(file);
 		if (ok) out.savedAt[sizeof(out.savedAt) - 1] = '\0';
 		return ok;
@@ -73,6 +79,9 @@ bool SaveSystem::Save()
 	Payload data{};
 	Progress::Export(data.progress);
 	GameFlow::Export(data.flow);
+	Progress::ExportExt(data.ext);
+	World::CaptureLocation();          // 歩ける場所にいれば、今の位置を「再開する場所」に
+	data.resume = World::GetResume();
 	SYSTEMTIME st;
 	GetLocalTime(&st);
 	sprintf_s(data.savedAt, "%04d/%02d/%02d %02d:%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute);
@@ -113,7 +122,9 @@ bool SaveSystem::Load(int slot)
 	if (ok)
 	{
 		Progress::Import(data.progress);
+		Progress::ImportExt(data.ext);
 		GameFlow::Import(data.flow);
+		World::SetResume(data.resume);    // 古い版は valid = 0(町の広場から)
 		s_Slot = slot;
 	}
 	s_Busy = false;

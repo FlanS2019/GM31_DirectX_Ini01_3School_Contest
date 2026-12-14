@@ -1,0 +1,124 @@
+# DREADBLADE: inn interior (tools/interior25.py)
+m mv_wall_plaster_straight -4.000 0.000 -4.000 0.0000 1.000
+m mv_wall_plaster_window_thin_round -2.000 0.000 -4.000 0.0000 1.000
+m mv_window_thin_round1 -2.000 0.000 -4.000 0.0000 1.000
+m mv_wall_plaster_door_round 0.000 0.000 -4.000 0.0000 1.000
+m mv_doorframe_round_wooddark 0.000 0.000 -4.000 0.0000 1.000
+m mv_door_1_round -0.513 0.000 -4.000 0.0000 1.000
+m mv_wall_plaster_window_thin_round 2.000 0.000 -4.000 0.0000 1.000
+m mv_window_thin_round1 2.000 0.000 -4.000 0.0000 1.000
+m mv_wall_plaster_straight 4.000 0.000 -4.000 0.0000 1.000
+m mv_wall_plaster_straight 4.000 0.000 4.000 3.1416 1.000
+m mv_wall_plaster_window_wide_round 2.000 0.000 4.000 3.1416 1.000
+m mv_window_wide_round1 2.000 0.000 4.000 3.1416 1.000
+m mv_wall_plaster_window_wide_round 0.000 0.000 4.000 3.1416 1.000
+m mv_window_wide_round1 0.000 0.000 4.000 3.1416 1.000
+m mv_wall_plaster_window_wide_round -2.000 0.000 4.000 3.1416 1.000
+m mv_window_wide_round1 -2.000 0.000 4.000 3.1416 1.000
+m mv_wall_plaster_straight -4.000 0.000 4.000 3.1416 1.000
+m mv_wall_plaster_straight -5.000 0.000 3.000 1.5708 1.000
+m mv_wall_plaster_window_wide_round -5.000 0.000 1.000 1.5708 1.000
+m mv_window_wide_round1 -5.000 0.000 1.000 1.5708 1.000
+m mv_wall_plaster_window_wide_round -5.000 0.000 -1.000 1.5708 1.000
+m mv_window_wide_round1 -5.000 0.000 -1.000 1.5708 1.000
+m mv_wall_plaster_straight -5.000 0.000 -3.000 1.5708 1.000
+m mv_wall_plaster_straight 5.000 0.000 -3.000 -1.5708 1.000
+m mv_wall_plaster_window_wide_round 5.000 0.000 -1.000 -1.5708 1.000
+m mv_window_wide_round1 5.000 0.000 -1.000 -1.5708 1.000
+m mv_wall_plaster_window_wide_round 5.000 0.000 1.000 -1.5708 1.000
+m mv_window_wide_round1 5.000 0.000 1.000 -1.5708 1.000
+m mv_wall_plaster_straight 5.000 0.000 3.000 -1.5708 1.000
+m mv_corner_exterior_wood -5.000 0.000 -4.000 0.0000 1.000
+m mv_corner_exterior_wood 5.000 0.000 -4.000 0.0000 1.000
+m mv_corner_exterior_wood 5.000 0.000 4.000 0.0000 1.000
+m mv_corner_exterior_wood -5.000 0.000 4.000 0.0000 1.000
+m mv_floor_woodlight -4.000 0.020 -3.000 0.0000 1.000
+m mv_floor_wooddark -4.000 2.980 -3.000 0.0000 1.000
+m mv_floor_woodlight -4.000 0.020 -1.000 0.0000 1.000
+m mv_floor_wooddark -4.000 2.980 -1.000 0.0000 1.000
+m mv_floor_woodlight -4.000 0.020 1.000 0.0000 1.000
+m mv_floor_wooddark -4.000 2.980 1.000 0.0000 1.000
+m mv_floor_woodlight -4.000 0.020 3.000 0.0000 1.000
+m mv_floor_wooddark -4.000 2.980 3.000 0.0000 1.000
+m mv_floor_woodlight -2.000 0.020 -3.000 0.0000 1.000
+m mv_floor_wooddark -2.000 2.980 -3.000 0.0000 1.000
+m mv_floor_woodlight -2.000 0.020 -1.000 0.0000 1.000
+m mv_floor_wooddark -2.000 2.980 -1.000 0.0000 1.000
+m mv_floor_woodlight -2.000 0.020 1.000 0.0000 1.000
+m mv_floor_wooddark -2.000 2.980 1.000 0.0000 1.000
+m mv_floor_woodlight -2.000 0.020 3.000 0.0000 1.000
+m mv_floor_wooddark -2.000 2.980 3.000 0.0000 1.000
+m mv_floor_woodlight 0.000 0.020 -3.000 0.0000 1.000
+m mv_floor_wooddark 0.000 2.980 -3.000 0.0000 1.000
+m mv_floor_woodlight 0.000 0.020 -1.000 0.0000 1.000
+m mv_floor_wooddark 0.000 2.980 -1.000 0.0000 1.000
+m mv_floor_woodlight 0.000 0.020 1.000 0.0000 1.000
+m mv_floor_wooddark 0.000 2.980 1.000 0.0000 1.000
+m mv_floor_woodlight 0.000 0.020 3.000 0.0000 1.000
+m mv_floor_wooddark 0.000 2.980 3.000 0.0000 1.000
+m mv_floor_woodlight 2.000 0.020 -3.000 0.0000 1.000
+m mv_floor_wooddark 2.000 2.980 -3.000 0.0000 1.000
+m mv_floor_woodlight 2.000 0.020 -1.000 0.0000 1.000
+m mv_floor_wooddark 2.000 2.980 -1.000 0.0000 1.000
+m mv_floor_woodlight 2.000 0.020 1.000 0.0000 1.000
+m mv_floor_wooddark 2.000 2.980 1.000 0.0000 1.000
+m mv_floor_woodlight 2.000 0.020 3.000 0.0000 1.000
+m mv_floor_wooddark 2.000 2.980 3.000 0.0000 1.000
+m mv_floor_woodlight 4.000 0.020 -3.000 0.0000 1.000
+m mv_floor_wooddark 4.000 2.980 -3.000 0.0000 1.000
+m mv_floor_woodlight 4.000 0.020 -1.000 0.0000 1.000
+m mv_floor_wooddark 4.000 2.980 -1.000 0.0000 1.000
+m mv_floor_woodlight 4.000 0.020 1.000 0.0000 1.000
+m mv_floor_wooddark 4.000 2.980 1.000 0.0000 1.000
+m mv_floor_woodlight 4.000 0.020 3.000 0.0000 1.000
+m mv_floor_wooddark 4.000 2.980 3.000 0.0000 1.000
+m fp_table_large -3.000 0.000 2.500 0.0000 1.000
+m fp_mug -3.300 0.815 2.400 0.4000 1.000
+m fp_mug -2.600 0.815 2.600 1.2000 1.000
+m fp_candlestick -2.100 0.815 2.500 0.0000 1.000
+m fp_shelf_simple -3.000 1.700 3.680 0.0000 1.000
+m fp_pot_1 -3.400 1.810 3.480 0.0000 1.000
+m fp_vase_2 -2.600 1.810 3.500 0.0000 0.500
+m kk_keg_decorated -4.300 0.000 3.300 0.3000 0.500
+m kk_barrel_large -4.300 0.000 -2.900 0.0000 0.500
+m fp_barrel -3.400 0.000 -3.300 0.0000 1.000
+m fp_bed_twin1 4.100 0.000 2.400 0.0000 1.000
+m fp_bed_twin1 4.100 0.000 0.000 0.0000 1.000
+m fp_nightstand_shelf 4.500 0.000 -1.600 0.0000 1.000
+m fp_table_large 0.300 0.000 -0.600 1.5708 1.000
+m fp_chair_1 -0.600 0.000 -1.400 1.5708 1.000
+m fp_chair_1 -0.600 0.000 0.200 1.5708 1.000
+m fp_chair_1 1.200 0.000 -1.400 -1.5708 1.000
+m fp_chair_1 1.200 0.000 0.200 -1.5708 1.000
+m fp_table_plate 0.300 0.815 -0.900 0.0000 1.000
+m fp_mug 0.500 0.815 -0.200 0.7000 1.000
+m fp_candlestick 0.200 0.815 0.200 0.0000 1.000
+m fp_chandelier 0.300 3.000 -0.600 0.0000 1.000
+m fp_bookcase_2 1.600 0.000 3.450 0.0000 1.000
+c -6.00 -5.00 6.00 -3.65
+c -6.00 3.65 6.00 5.00
+c -6.00 -5.00 -4.65 5.00
+c 4.65 -5.00 6.00 5.00
+c -4.10 2.00 -1.90 3.00
+c -4.80 2.80 -3.80 3.80
+c -4.85 -3.45 -3.75 -2.35
+c -3.85 -3.75 -2.95 -2.85
+c 3.50 1.35 4.70 3.45
+c 3.50 -1.05 4.70 1.05
+c 4.15 -1.90 4.85 -1.30
+c -0.25 -1.70 0.85 0.50
+c 0.90 3.10 2.30 3.80
+l 0.30 2.60 -0.60 1.60 1.10 0.60 8.0
+l -3.00 2.20 2.40 1.20 0.80 0.40 5.0
+l 3.80 2.20 1.20 0.90 0.60 0.35 5.0
+k -6.00 -1.00 -5.00 6.00 5.00 -3.80
+k -6.00 -1.00 3.80 6.00 5.00 5.00
+k -6.00 -1.00 -5.00 -4.80 5.00 5.00
+k 4.80 -1.00 -5.00 6.00 5.00 5.00
+k -6.00 2.85 -5.00 6.00 5.00 5.00
+i 23 -3.000 0.000 1.600 0.0000 1.40
+i 24 -4.300 0.000 -2.000 0.0000 1.30
+i 25 4.500 0.000 -2.300 0.0000 1.30
+e 5 51 0.00 -3.40 1.20
+s -2.10 1.25 2.50 0.30 1.00 0.70 0.30
+s 0.20 1.25 0.20 0.30 1.00 0.70 0.30

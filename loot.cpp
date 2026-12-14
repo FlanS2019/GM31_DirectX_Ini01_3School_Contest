@@ -54,6 +54,25 @@ namespace
 		nullptr,
 	};
 
+	const char* const kInnBook[] =
+	{
+		"h‚Ì’ –Ê‚¾B”‘‚Ü‚è‹q‚Ì–¼‘O‚ª•À‚ñ‚Å‚¢‚éB",
+		"ccÅŒã‚Ìƒy[ƒW‚ÉA•“S‚Ì–äÍ‚Ì••˜X‚ª‰Ÿ‚³‚ê‚½ˆêsBu••ˆó‚ÌŠÔ‚ÖŒü‚©‚¤B‹A‚ç‚Ê‚ÍA‚±‚ÌŒ•‚ğ’¬‚Öv",
+		nullptr,
+	};
+	const char* const kEastGateNotice[] =
+	{
+		"–å‚Í”Â‚Æ–Ø” ‚Å‚Ó‚³‚ª‚ê‚Ä‚¢‚éB’£‚è†‚ª‚µ‚Ä‚ ‚éB",
+		"u“Œ‚ÌŠX“¹‚Í—Î‚Ì‚½‚ßA“–•ª‚Ì‚ ‚¢‚¾’Ês~‚ß‚Æ‚·‚éB@ƒŠ[ƒxƒ‹ƒg‰q•º‘àv",
+		nullptr,
+	};
+	const char* const kUnfinishedSword[] =
+	{
+		"ì‚è‚©‚¯‚ÌŒ•‚¾Bn‚É×‚©‚È•¶š‚ª‚Ü‚ê‚Ä‚¢‚éB",
+		"uŠj‚ÌŒõ‚ğh‚·n‚ÍAO“x’b‚¦‚Ä‚æ‚¤‚â‚­–Ú‚ğŠo‚Ü‚·vcc’b–è‚ÌŒ¾‚¢“`‚¦‚ç‚µ‚¢B",
+		nullptr,
+	};
+
 	const Loot::Entry kTable[] =
 	{
 		// •ó” 
@@ -62,6 +81,7 @@ namespace
 		{ 3, Loot::Kind::Chest, "•ó” ", 200, 1, 1, nullptr },    // X: Œõ‚éƒLƒmƒR‚Ìæ‚Ì‹ó‚«’n
 		{ 4, Loot::Kind::Chest, "•ó” ", 40, 1, 0, nullptr },     // ƒxƒ“‚Ì‰Æ
 		{ 5, Loot::Kind::Chest, "•ó” ", 0, 2, 0, nullptr },      // ƒZƒ‰‚Ì‰Æ
+		{ 6, Loot::Kind::Chest, "•ó” ", 150, 0, 1, nullptr },    // ŒğˆÕ“ss: El‚Ì‰Æ
 		// ƒxƒ“‚Ì‰Æ
 		{ 11, Loot::Kind::Read, "ƒxƒ“‚Ì“ú‹L", 0, 0, 0, kBenDiary },
 		{ 12, Loot::Kind::Search, "ŒË’I", 25, 0, 0, nullptr },
@@ -77,6 +97,18 @@ namespace
 		{ 20, Loot::Kind::Search, "•ö‚ê‚½Î•Ç‚Ì‚·‚«ŠÔ", 30, 0, 0, nullptr },
 		{ 21, Loot::Kind::Read, "–å‚Ì”è•¶", 0, 0, 0, kSealText },
 		{ 22, Loot::Kind::Search, "ƒSƒuƒŠƒ“‚Ì‰×‘Ü", 45, 1, 0, nullptr },
+		// ŒğˆÕ“ss‚Ì‰Æ‚Ì’†(round26)
+		{ 23, Loot::Kind::Read, "h‚Ì’ –Ê", 0, 0, 0, kInnBook },
+		{ 24, Loot::Kind::Search, "ğ’M‚Ì‰A", 35, 0, 0, nullptr },
+		{ 25, Loot::Kind::Search, "‹q‚Ì–Y‚ê•¨", 0, 1, 0, nullptr },
+		{ 26, Loot::Kind::Look, "ì‚è‚©‚¯‚ÌŒ•", 0, 0, 0, kUnfinishedSword },
+		// ŒğˆÕ“ss: ­”NƒeƒBƒ€‚ÌŒõ‚éÎ(5‚ÂW‚ß‚ÄƒeƒBƒ€‚É“Í‚¯‚é)
+		{ 27, Loot::Kind::Search, "Œõ‚éÎ", 0, 0, 0, nullptr },
+		{ 28, Loot::Kind::Search, "Œõ‚éÎ", 0, 0, 0, nullptr },
+		{ 29, Loot::Kind::Search, "Œõ‚éÎ", 0, 0, 0, nullptr },
+		{ 30, Loot::Kind::Search, "Œõ‚éÎ", 0, 0, 0, nullptr },
+		{ 31, Loot::Kind::Search, "Œõ‚éÎ", 0, 0, 0, nullptr },
+		{ 32, Loot::Kind::Read, "•Â‚´‚³‚ê‚½“Œ–å", 0, 0, 0, kEastGateNotice },
 	};
 }
 
@@ -95,6 +127,8 @@ const char* Loot::Prompt(const Entry& e, bool looted)
 	{
 	case Kind::Chest: return looted ? nullptr : "ŠJ‚¯‚é";
 	case Kind::Read:  return "“Ç‚Ş";
-	default:          return "’²‚×‚é";
+	default:
+		if (e.id >= 27 && e.id <= 31) return looted ? nullptr : "E‚¤";   // Œõ‚éÎ‚ÍE‚Á‚½‚çÁ‚¦‚é
+		return "’²‚×‚é";
 	}
 }

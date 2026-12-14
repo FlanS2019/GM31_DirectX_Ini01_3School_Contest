@@ -950,7 +950,6 @@ m nt_commontree_4 -24.000 0.000 -34.000 2.2189 1.032
 m nt_pine_3 -30.000 0.000 -52.000 5.2223 1.064
 m nt_commontree_2 -20.000 0.000 -64.000 1.0727 0.928
 m nt_commontree_2 20.000 0.000 -36.000 2.8643 1.078
-m nt_commontree_4 32.000 0.000 -60.000 2.5516 1.083
 m nt_commontree_2 18.000 0.000 -98.000 4.5023 0.907
 m nt_commontree_4 -26.000 0.000 -96.000 1.8309 0.912
 m nt_commontree_1 -34.000 0.000 -84.000 5.8265 1.052
@@ -1034,29 +1033,21 @@ m nt_commontree_3 27.386 0.000 -34.664 3.5812 1.182
 m nt_mushroom_common 29.552 0.000 -32.453 0.2980 0.970
 m nt_commontree_4 27.836 0.000 -37.773 4.9994 0.907
 m nt_commontree_3 37.110 0.000 -58.924 4.5372 1.131
-m nt_fern_1 37.126 0.000 -61.385 4.1541 0.220
-m nt_mushroom_common 39.115 0.000 -59.836 4.7410 0.727
 m nt_fern_1 35.430 0.000 -59.086 3.7434 0.220
 m nt_pine_1 30.491 0.000 -66.563 4.4090 1.168
 m nt_fern_1 28.563 0.000 -66.244 6.1391 0.220
 m nt_plant_1 29.751 0.000 -68.307 0.5312 0.800
 m nt_bush_common 28.032 0.000 -67.357 0.9587 0.723
-m nt_commontree_1 37.421 0.000 -63.091 2.2428 1.225
 m nt_clover_2 40.079 0.000 -64.315 0.0541 0.547
-m nt_bush_common 39.469 0.000 -62.586 5.2474 0.835
 m nt_commontree_2 36.046 0.000 -67.626 6.0300 0.885
 m nt_grass_wispy_tall 38.447 0.000 -68.402 1.6851 0.621
 m nt_clover_2 34.252 0.000 -67.649 0.1916 0.690
 m nt_grass_wispy_tall 34.959 0.000 -64.838 1.0496 0.670
-m nt_commontree_3 27.804 0.000 -61.937 2.3279 1.226
 m nt_grass_wispy_tall 26.781 0.000 -59.603 3.1143 0.606
 m nt_commontree_5 36.159 0.000 -55.557 1.7260 0.881
 m nt_fern_1 35.667 0.000 -53.936 1.6494 0.220
 m nt_bush_common 38.296 0.000 -54.839 2.1462 0.626
-m nt_commontree_1 30.531 0.000 -63.822 0.9634 0.950
 m nt_clover_2 32.506 0.000 -65.346 3.3642 0.672
-m nt_mushroom_common 33.478 0.000 -64.172 5.3416 0.823
-m nt_clover_2 28.596 0.000 -63.917 3.1257 0.579
 m nt_twistedtree_3 22.617 0.000 -99.325 2.7359 0.578
 m nt_bush_common 24.650 0.000 -101.084 3.2817 0.668
 m nt_bush_common 21.845 0.000 -101.739 0.2992 0.851
@@ -1158,7 +1149,6 @@ m kk_rubble_half 22.413 0.000 -54.931 0.3500 0.450
 m kk_rubble_large 20.699 0.000 -59.627 0.8500 0.300
 m kk_column 20.237 0.000 -60.310 5.1947 1.000
 m kk_column 20.237 1.400 -60.310 2.8778 0.850
-m kk_column 22.986 0.000 -61.527 6.0315 1.000
 m kk_box_small 24.236 0.000 -59.854 0.7500 0.500
 m nt_grass_common_short 32.805 0.000 -48.202 0.2489 0.442
 m nt_grass_wispy_tall -22.880 0.000 -62.379 1.4105 0.777
@@ -1205,7 +1195,6 @@ m nt_grass_wispy_short -28.624 0.000 -39.233 3.1225 0.536
 m nt_grass_common_short 20.088 0.000 -75.675 6.2352 0.484
 m nt_grass_common_short 0.683 0.000 -53.253 2.7538 0.408
 m nt_grass_wispy_tall -36.550 0.000 -99.238 1.1855 0.497
-m nt_grass_common_short 6.791 0.000 -70.561 6.1016 0.582
 m nt_grass_common_tall -8.903 0.000 -95.347 0.7188 0.572
 m nt_grass_common_short 14.667 0.000 -70.454 1.5012 0.704
 m nt_grass_wispy_short 28.573 0.000 -99.413 2.3229 0.595
@@ -1231,7 +1220,6 @@ m nt_grass_common_tall -35.839 0.000 -94.043 4.1088 0.449
 m nt_grass_wispy_tall 35.702 0.000 -72.609 0.5012 0.598
 m nt_grass_common_short 6.554 0.000 -73.773 6.0666 0.555
 m nt_grass_common_short 7.817 0.000 -100.000 3.2557 0.625
-m nt_grass_wispy_tall 18.339 0.000 -67.150 4.3237 0.733
 m nt_grass_common_tall -15.697 0.000 -71.098 5.3183 0.515
 m nt_grass_common_short 35.410 0.000 -78.023 0.0673 0.723
 m nt_grass_common_tall -3.678 0.000 -70.360 3.6198 0.800
@@ -1251,7 +1239,6 @@ m nt_grass_common_tall -0.915 0.000 -46.442 5.1576 0.460
 m nt_grass_common_short 29.491 0.000 -31.571 1.8897 0.759
 m nt_grass_common_short -4.057 0.000 -26.266 3.7076 0.537
 m nt_grass_wispy_short 22.077 0.000 -74.382 0.5047 0.471
-m nt_grass_common_tall 9.743 0.000 -67.553 1.3681 0.578
 m nt_grass_wispy_short 5.732 0.000 -36.503 0.0666 0.772
 m nt_grass_wispy_short 1.836 0.000 -41.660 3.9673 0.493
 m nt_grass_common_tall -35.342 0.000 -48.546 2.1681 0.588
@@ -1317,7 +1304,6 @@ m nt_grass_wispy_tall -11.682 0.000 -85.398 1.6720 0.769
 m nt_grass_common_short 1.408 0.000 -101.439 5.2190 0.502
 m nt_grass_wispy_short -22.542 0.000 -99.222 5.1045 0.555
 m nt_grass_common_short 33.403 0.000 -77.862 0.3829 0.438
-m nt_grass_common_short 22.071 0.000 -66.588 5.6350 0.509
 m nt_grass_common_short 28.445 0.000 -102.008 1.3239 0.800
 m nt_grass_common_tall -4.988 0.000 -96.946 0.9384 0.530
 m nt_grass_common_tall 8.501 0.000 -81.192 3.6865 0.457
@@ -1340,7 +1326,6 @@ m nt_grass_common_short 19.794 0.000 -73.116 2.7715 0.629
 m nt_grass_common_short -4.567 0.000 -97.828 6.2329 0.791
 m nt_grass_common_short -5.899 0.000 -59.459 0.5607 0.590
 m nt_grass_wispy_short 25.498 0.000 -102.340 2.8832 0.728
-m nt_grass_common_short 33.468 0.000 -63.366 4.6404 0.737
 m nt_grass_wispy_short -14.438 0.000 -100.773 4.4756 0.476
 m nt_grass_wispy_tall 13.623 0.000 -69.868 3.0769 0.668
 m nt_grass_wispy_tall 15.018 0.000 -56.079 3.9402 0.673
@@ -1369,7 +1354,6 @@ m nt_grass_wispy_tall 11.550 0.000 -87.069 3.8425 0.423
 m nt_grass_wispy_short 27.745 0.000 -31.556 5.9188 0.560
 m nt_grass_wispy_tall -23.726 0.000 -51.818 4.2438 0.436
 m nt_grass_common_tall -23.832 0.000 -56.300 0.2803 0.444
-m nt_grass_common_short 20.742 0.000 -65.329 0.3062 0.632
 m nt_grass_common_short 9.336 0.000 -97.177 1.2830 0.738
 m nt_grass_wispy_short 31.513 0.000 -29.110 5.0588 0.521
 m nt_grass_common_short 5.215 0.000 -61.016 1.4664 0.749
@@ -1377,7 +1361,6 @@ m nt_grass_common_tall -36.279 0.000 -40.927 3.6339 0.430
 m nt_grass_common_tall 25.393 0.000 -71.165 0.3564 0.565
 m nt_grass_wispy_short -29.905 0.000 -57.624 2.3566 0.726
 m nt_grass_common_tall -28.351 0.000 -84.859 4.6632 0.617
-m nt_grass_wispy_tall 35.014 0.000 -59.979 3.9602 0.744
 m nt_grass_common_short 32.756 0.000 -43.980 3.2197 0.662
 m nt_grass_common_tall -27.846 0.000 -30.884 5.2981 0.591
 m nt_grass_wispy_short 22.121 0.000 -95.045 0.8540 0.533
@@ -1386,7 +1369,6 @@ m nt_grass_common_short 18.217 0.000 -67.904 4.8746 0.514
 m nt_grass_common_short 8.244 0.000 -49.970 4.1082 0.704
 m nt_grass_common_short -6.715 0.000 -54.822 4.9451 0.754
 m nt_grass_wispy_tall 8.349 0.000 -38.122 3.2725 0.434
-m nt_grass_wispy_short 13.431 0.000 -67.768 0.1214 0.600
 m nt_grass_common_short 8.777 0.000 -90.979 4.2931 0.555
 m nt_grass_wispy_short 31.195 0.000 -42.198 1.4062 0.485
 m nt_grass_common_short -30.457 0.000 -59.895 4.6812 0.701
@@ -1486,7 +1468,6 @@ m nt_grass_common_short -13.543 0.000 -46.376 3.1446 0.752
 m nt_grass_common_short -6.005 0.000 -50.464 3.1093 0.505
 m nt_grass_common_short 37.871 0.000 -65.560 0.7943 0.445
 m nt_grass_common_tall -10.239 0.000 -92.666 5.0529 0.738
-m nt_grass_common_tall 16.568 0.000 -65.499 3.0858 0.425
 m nt_grass_common_short -33.197 0.000 -94.486 4.9097 0.461
 m nt_grass_common_tall -19.684 0.000 -72.106 1.6056 0.463
 m nt_grass_common_tall -15.628 0.000 -48.341 1.8198 0.455
@@ -1513,7 +1494,6 @@ m nt_grass_common_short 7.126 0.000 -96.517 2.1703 0.512
 m nt_grass_common_tall 5.655 0.000 -43.111 3.7646 0.441
 m nt_grass_wispy_tall -22.955 0.000 -74.160 1.8159 0.417
 m nt_grass_common_short 11.272 0.000 -42.512 3.0263 0.508
-m nt_grass_wispy_short 23.023 0.000 -66.449 0.3521 0.545
 m nt_grass_common_short 19.979 0.000 -44.691 2.0532 0.666
 m nt_grass_common_short 25.275 0.000 -39.759 1.2555 0.736
 m nt_grass_common_short 21.225 0.000 -92.825 2.1754 0.655
@@ -1584,7 +1564,6 @@ m nt_grass_common_short -10.894 0.000 -46.080 2.6664 0.433
 m nt_grass_wispy_tall 13.937 0.000 -58.159 6.2584 0.747
 m nt_grass_common_tall -4.006 0.000 -28.088 3.8008 0.501
 m nt_grass_common_short -22.186 0.000 -69.314 1.3508 0.754
-m nt_grass_common_tall 14.746 0.000 -65.661 4.5322 0.495
 m nt_grass_wispy_short -19.243 0.000 -36.204 5.2158 0.580
 m nt_grass_wispy_tall 6.470 0.000 -61.824 1.8150 0.777
 m nt_grass_common_tall 7.402 0.000 -92.341 3.9374 0.448
@@ -1609,7 +1588,6 @@ m nt_grass_common_short -34.581 0.000 -72.715 3.0360 0.477
 m nt_grass_wispy_short -12.554 0.000 -47.542 2.8466 0.633
 m nt_grass_common_short 33.268 0.000 -47.955 3.8258 0.654
 m nt_grass_wispy_short -29.868 0.000 -26.556 0.3473 0.433
-m nt_grass_common_short 11.652 0.000 -67.269 0.9011 0.408
 m nt_grass_common_short 33.951 0.000 -87.652 6.1777 0.542
 m nt_grass_wispy_short -36.030 0.000 -29.863 4.5910 0.795
 m nt_grass_wispy_tall 18.373 0.000 -50.387 0.6942 0.683
@@ -1622,13 +1600,11 @@ m nt_grass_wispy_tall -2.114 0.000 -25.777 2.4773 0.673
 m nt_grass_common_tall 13.700 0.000 -76.099 6.2588 0.783
 m nt_grass_common_tall 35.852 0.000 -53.049 5.0363 0.459
 m nt_grass_common_short -36.949 0.000 -29.562 1.9004 0.621
-m nt_grass_common_tall 22.366 0.000 -64.982 0.3089 0.701
 m nt_grass_common_short 37.838 0.000 -91.564 2.5901 0.608
 m nt_grass_wispy_tall -14.628 0.000 -84.695 3.0899 0.700
 m nt_grass_wispy_short -18.003 0.000 -82.992 6.0367 0.733
 m nt_grass_common_tall -33.500 0.000 -53.498 4.7330 0.769
 m nt_grass_common_short 37.082 0.000 -98.494 3.1383 0.683
-m nt_grass_common_short 4.944 0.000 -68.918 1.6733 0.562
 m nt_grass_common_tall -20.141 0.000 -43.619 1.4178 0.668
 m nt_grass_wispy_short -10.114 0.000 -53.299 5.9555 0.667
 m nt_grass_common_short 18.739 0.000 -49.481 2.4091 0.652
@@ -1683,7 +1659,6 @@ m nt_grass_wispy_short 14.794 0.000 -71.522 3.2358 0.533
 m nt_grass_wispy_tall -19.833 0.000 -44.063 4.3008 0.770
 m nt_grass_common_short -20.596 0.000 -47.629 1.9358 0.599
 m nt_grass_wispy_short 18.442 0.000 -77.687 1.6039 0.732
-m nt_grass_wispy_short 36.890 0.000 -61.026 3.3688 0.570
 m nt_grass_common_short -1.598 0.000 -85.904 3.1109 0.519
 m nt_grass_common_tall 1.073 0.000 -80.204 2.0731 0.775
 m nt_grass_common_tall -35.185 0.000 -93.106 1.1660 0.780
@@ -1755,7 +1730,6 @@ m nt_grass_wispy_short 34.616 0.000 -89.569 3.2783 0.795
 m nt_grass_wispy_tall -30.105 0.000 -95.485 1.9759 0.594
 m nt_grass_common_tall -23.425 0.000 -25.524 5.0301 0.437
 m nt_grass_common_tall -18.223 0.000 -89.048 1.1850 0.717
-m nt_grass_wispy_tall 14.603 0.000 -67.207 1.9079 0.612
 m nt_grass_wispy_short -13.512 0.000 -67.738 1.6483 0.624
 m nt_grass_common_short 30.354 0.000 -46.893 0.2170 0.677
 m nt_grass_common_short 5.254 0.000 -97.132 4.5795 0.518
@@ -1783,7 +1757,6 @@ m nt_grass_common_short -32.658 0.000 -57.915 5.5716 0.471
 m nt_grass_common_tall 20.941 0.000 -69.116 4.8036 0.705
 m nt_grass_wispy_tall 10.944 0.000 -88.395 1.8805 0.660
 m nt_grass_common_short 8.571 0.000 -89.581 4.2486 0.637
-m nt_grass_common_short 8.946 0.000 -65.708 0.0174 0.669
 m nt_grass_wispy_short 30.013 0.000 -28.348 0.9731 0.723
 m nt_grass_wispy_short 29.619 0.000 -75.309 1.0497 0.685
 m nt_grass_common_short 14.892 0.000 -70.400 3.1969 0.761
@@ -1792,7 +1765,6 @@ m nt_grass_wispy_short 32.259 0.000 -26.109 4.2389 0.572
 m nt_grass_wispy_short -2.585 0.000 -78.805 0.6309 0.545
 m nt_grass_wispy_tall -15.730 0.000 -89.019 0.3933 0.417
 m nt_grass_common_short -16.986 0.000 -76.775 0.8169 0.529
-m nt_grass_common_short 23.623 0.000 -65.436 4.5142 0.657
 m nt_grass_common_short 30.353 0.000 -70.151 3.6643 0.451
 m nt_grass_wispy_tall 34.324 0.000 -87.373 0.5700 0.651
 m nt_grass_common_short -19.742 0.000 -45.383 2.4691 0.457
@@ -1827,7 +1799,6 @@ m nt_grass_common_short 28.063 0.000 -79.328 2.0101 0.795
 m nt_grass_common_short 36.687 0.000 -95.252 4.2980 0.573
 m nt_grass_common_tall 6.412 0.000 -63.205 0.3731 0.668
 m nt_grass_common_short 29.029 0.000 -79.885 0.7098 0.609
-m nt_grass_wispy_tall 9.617 0.000 -69.528 4.0954 0.449
 m nt_grass_common_short -5.074 0.000 -28.460 3.2789 0.677
 m nt_grass_wispy_short 24.687 0.000 -75.606 4.1379 0.511
 m nt_grass_common_short 16.256 0.000 -94.790 4.1641 0.409
@@ -1840,7 +1811,6 @@ m nt_grass_common_short -20.266 0.000 -26.712 1.2685 0.417
 m nt_grass_wispy_tall -18.473 0.000 -90.860 5.6414 0.661
 m nt_grass_wispy_short 10.432 0.000 -61.261 1.8246 0.469
 m nt_grass_common_short 36.429 0.000 -31.808 0.4990 0.498
-m nt_grass_wispy_short 22.442 0.000 -65.779 1.1432 0.659
 m nt_grass_wispy_tall -1.191 0.000 -90.199 1.9202 0.651
 m nt_grass_common_short -12.892 0.000 -77.741 5.2549 0.644
 m nt_grass_wispy_tall -19.583 0.000 -27.807 4.2229 0.619
@@ -1874,7 +1844,6 @@ m nt_grass_wispy_short 4.725 0.000 -102.720 0.2845 0.768
 m nt_grass_common_short 35.795 0.000 -49.867 2.7222 0.429
 m nt_grass_wispy_tall -26.219 0.000 -40.483 5.7394 0.413
 m nt_grass_common_short -30.809 0.000 -86.980 3.8987 0.404
-m nt_grass_wispy_tall 16.435 0.000 -65.240 4.9383 0.790
 m nt_grass_common_tall 33.622 0.000 -65.091 3.9703 0.551
 m nt_grass_wispy_tall -32.086 0.000 -94.233 1.5333 0.706
 m nt_grass_common_short 6.854 0.000 -97.261 5.5497 0.459
@@ -1885,7 +1854,6 @@ m nt_grass_common_short -0.420 0.000 -42.858 5.0128 0.418
 m nt_grass_common_short 18.283 0.000 -72.648 5.8556 0.571
 m nt_grass_common_tall -11.355 0.000 -37.709 1.6155 0.537
 m nt_grass_common_tall -3.380 0.000 -97.759 0.7522 0.439
-m nt_grass_common_tall 11.574 0.000 -65.303 6.0955 0.708
 m nt_grass_common_short -13.352 0.000 -54.073 3.4253 0.538
 m nt_grass_common_short -3.778 0.000 -31.427 1.7843 0.567
 m nt_grass_common_short 38.665 0.000 -49.709 2.9039 0.493
@@ -1895,7 +1863,6 @@ m nt_grass_wispy_short -29.175 0.000 -93.134 3.9158 0.453
 m nt_grass_common_short -31.076 0.000 -93.183 4.1606 0.726
 m nt_grass_wispy_short -2.907 0.000 -78.642 0.8452 0.591
 m nt_grass_common_tall -2.796 0.000 -88.838 4.4899 0.432
-m nt_grass_wispy_tall 10.470 0.000 -68.309 0.4902 0.554
 m nt_grass_common_short 22.557 0.000 -30.235 4.0383 0.594
 m nt_grass_common_short 4.528 0.000 -51.345 0.6066 0.789
 m nt_grass_common_tall 28.142 0.000 -95.112 2.9295 0.596
@@ -1927,7 +1894,6 @@ m nt_flower_3_single -15.649 0.000 -101.938 1.5712 0.487
 m nt_flower_4_single 36.662 0.000 -94.611 0.7094 0.541
 m nt_flower_3_single -12.541 0.000 -83.377 2.9231 0.573
 m nt_clover_2 -7.654 0.000 -73.296 3.7104 0.485
-m nt_clover_1 7.887 0.000 -68.329 2.1440 0.503
 m nt_flower_4_single -28.157 0.000 -60.230 4.9094 0.549
 m nt_flower_3_group 13.625 0.000 -76.779 4.4778 0.535
 m nt_flower_4_group -9.756 0.000 -101.745 2.1758 0.575
@@ -1944,7 +1910,6 @@ m nt_flower_4_group -30.716 0.000 -59.675 3.3577 0.459
 m nt_flower_4_group -1.664 0.000 -69.072 2.9611 0.500
 m nt_clover_1 14.132 0.000 -101.881 2.2492 0.527
 m nt_clover_1 -7.740 0.000 -43.529 0.2436 0.432
-m nt_clover_2 21.696 0.000 -67.004 0.1070 0.498
 m nt_flower_4_single 9.837 0.000 -83.552 2.9459 0.453
 m nt_flower_4_group -22.721 0.000 -68.431 5.5308 0.429
 m nt_flower_4_group 31.826 0.000 -94.354 4.0719 0.544
@@ -2050,7 +2015,6 @@ m nt_flower_4_single -9.363 0.000 -45.668 1.5960 0.514
 m nt_flower_3_group -21.545 0.000 -71.755 0.3665 0.567
 m nt_clover_1 -16.705 0.000 -92.122 1.9759 0.407
 m nt_flower_4_group -2.620 0.000 -74.167 4.3913 0.568
-m nt_flower_3_single 24.061 0.000 -65.270 2.3691 0.584
 m nt_clover_2 -35.869 0.000 -96.702 5.1610 0.589
 m nt_flower_4_group 1.360 0.000 -79.129 3.3034 0.455
 m nt_flower_4_group -17.725 0.000 -96.916 2.7001 0.585
@@ -2211,18 +2175,15 @@ m nt_bush_common -5.268 0.000 -30.945 3.0846 0.763
 m nt_bush_common_flowers 28.532 0.000 -96.550 6.1290 0.928
 m nt_bush_common_flowers -17.251 0.000 -69.072 2.3615 0.923
 m nt_bush_common_flowers 35.851 0.000 -87.522 3.9795 0.993
-m nt_bush_common 9.566 0.000 -67.851 1.9643 0.920
 m nt_bush_common_flowers 37.141 0.000 -79.937 3.8668 0.760
 m nt_bush_common -7.007 0.000 -33.557 0.2214 0.841
 m nt_bush_common_flowers 25.817 0.000 -81.112 5.5668 0.803
 m nt_bush_common -6.808 0.000 -38.044 1.2814 1.018
 m nt_bush_common_flowers -3.691 0.000 -70.547 2.8635 0.950
 m nt_bush_common 36.495 0.000 -30.534 4.6915 0.973
-m nt_bush_common 15.305 0.000 -68.130 1.0683 0.741
 m nt_bush_common_flowers 23.247 0.000 -71.958 4.3937 0.932
 m nt_bush_common 35.745 0.000 -83.097 1.8475 0.969
 m nt_bush_common_flowers -14.608 0.000 -47.556 3.5065 0.907
-m nt_bush_common 7.442 0.000 -70.543 4.5003 0.856
 m nt_bush_common_flowers 9.535 0.000 -101.395 5.4281 1.073
 m nt_bush_common 10.768 0.000 -91.282 5.5219 0.832
 m nt_bush_common -6.531 0.000 -42.434 1.6936 0.954
@@ -2758,7 +2719,6 @@ c -24.50 -34.50 -23.50 -33.50
 c -30.50 -52.50 -29.50 -51.50
 c -20.50 -64.50 -19.50 -63.50
 c 19.50 -36.50 20.50 -35.50
-c 31.50 -60.50 32.50 -59.50
 c 17.50 -98.50 18.50 -97.50
 c -26.50 -96.50 -25.50 -95.50
 c -34.50 -84.50 -33.50 -83.50
@@ -2791,11 +2751,8 @@ c 26.89 -35.16 27.89 -34.16
 c 27.34 -38.27 28.34 -37.27
 c 36.61 -59.42 37.61 -58.42
 c 29.99 -67.06 30.99 -66.06
-c 36.92 -63.59 37.92 -62.59
 c 35.55 -68.13 36.55 -67.13
-c 27.30 -62.44 28.30 -61.44
 c 35.66 -56.06 36.66 -55.06
-c 30.03 -64.32 31.03 -63.32
 c 22.12 -99.83 23.12 -98.83
 c 25.26 -100.11 26.26 -99.11
 c 20.86 -102.91 21.86 -101.91
@@ -2832,7 +2789,6 @@ c 22.15 -58.04 25.85 -55.96
 c 24.46 -61.31 26.54 -57.62
 c 22.08 -56.24 24.44 -54.24
 c 19.72 -60.82 20.75 -59.80
-c 22.47 -62.04 23.50 -61.01
 f -2.600 3.220 -22.620 0.550
 f 2.600 3.220 -22.620 0.550
 f -16.400 1.220 7.400 0.900
@@ -3232,3 +3188,37 @@ m nt_rock_medium_2 9.223 -1.619 -131.391 2.9978 8.994 0.820 0.840 0.800
 m nt_rock_medium_1 26.839 -1.897 -129.564 5.0870 10.541 0.820 0.840 0.800
 m nt_rock_medium_1 40.940 -1.874 -130.361 1.7337 10.411 0.820 0.840 0.800
 m nt_rock_medium_1 53.087 -1.753 -130.370 2.4445 9.741 0.820 0.840 0.800
+# round25: east road to the trade city (tools)
+m nt_rockpath_square_wide 3.299 0.000 -69.500 4.3317 1.027
+m nt_rockpath_square_wide 5.387 0.000 -68.900 1.3566 1.059
+m nt_rockpath_square_wide 7.485 0.000 -68.300 3.2182 1.001
+m nt_rockpath_square_wide 9.042 0.000 -67.700 0.0200 0.974
+m nt_rockpath_square_wide 11.151 0.000 -67.100 0.4350 1.059
+m nt_rockpath_square_wide 12.839 0.000 -66.500 1.4613 0.908
+m nt_rockpath_square_wide 14.965 0.000 -66.083 4.6390 1.075
+m nt_rockpath_square_wide 16.403 0.000 -65.667 0.2140 0.966
+m nt_rockpath_square_wide 17.999 0.000 -65.250 0.7273 1.090
+m nt_rockpath_square_wide 19.588 0.000 -64.833 0.9722 1.064
+m nt_rockpath_square_wide 21.108 0.000 -64.417 5.8275 0.991
+m nt_rockpath_square_wide 23.031 0.000 -64.000 2.1535 0.997
+m nt_rockpath_square_wide 24.612 0.000 -63.660 0.2332 1.073
+m nt_rockpath_square_wide 26.441 0.000 -63.320 4.9000 0.942
+m nt_rockpath_square_wide 28.681 0.000 -62.980 5.6141 1.051
+m nt_rockpath_square_wide 30.358 0.000 -62.640 3.6472 1.046
+m nt_rockpath_square_wide 31.773 0.000 -62.300 2.9913 1.065
+m nt_rockpath_square_wide 33.521 0.000 -62.225 5.7975 1.078
+m nt_rockpath_square_wide 35.346 0.000 -62.150 2.2936 0.990
+m nt_rockpath_square_wide 37.031 0.000 -62.075 6.2476 0.977
+m kk_pillar 37.400 0.000 -64.600 0.0000 0.800
+m kk_banner_thin_red 36.900 0.300 -64.600 -1.5708 0.800
+c 36.70 -65.30 38.10 -63.90
+m kk_pillar 37.400 0.000 -59.400 0.0000 0.800
+m kk_banner_thin_red 36.900 0.300 -59.400 -1.5708 0.800
+c 36.70 -60.10 38.10 -58.70
+m mv_corner_exteriorwide_wood 30.500 0.000 -60.000 0.0000 0.600
+n kk_box_small 30.500 1.350 -60.000 -1.3000 1.000 0.450 0.120
+c 30.25 -60.25 30.75 -59.75
+m mv_corner_exteriorwide_wood 6.500 0.000 -67.000 0.0000 0.600
+n kk_box_small 6.500 1.350 -67.000 -0.3000 1.000 0.450 0.120
+c 6.25 -67.25 6.75 -66.75
+e 5 40 38.60 -62.00 2.20

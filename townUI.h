@@ -34,6 +34,8 @@ public:
 		OpenWeaponShop,
 		OpenItemShop,
 		DepartConfirm,
+		InnRest,         // h‰®‚Å‹x‚Þ(‹L˜^‚·‚é)
+		KidReward,       // ­”NƒeƒBƒ€‚Ì‚¨—ç(Œõ‚éÎ‚ð‘S•”“Í‚¯‚½)
 	};
 
 	struct Line
@@ -62,7 +64,7 @@ private:
 	After m_After = After::None;
 
 	// “X
-	int m_ShopType = 0;          // 0=•Ší‰® / 1=“¹‹ï‰® / 2=–h‹ï‰®
+	int m_ShopType = 0;          // 0=•Ší‰® / 1=“¹‹ï‰® / 2=–h‹ï‰® / 3=Œ•pŽt”Í / 4=’b–è‰®
 	int m_ShopSel = 0;
 	int m_Confirm = 0;           // 0=‚È‚µ / 1=”ƒ‚¤? / 2=‘•”õ‚·‚é? / 3=”ƒ‚Á‚½Œã‚É‘•”õ‚·‚é?
 	int m_ConfirmSel = 0;
@@ -117,6 +119,10 @@ private:
 		bool equipped;
 	};
 	bool IsGearShop() const { return m_ShopType != 1; }
+	// “X‚É•À‚×‚é•i(•\‚Ì”Ô†)BŠX‚²‚Æ‚É•i‚¼‚ë‚¦‚ªˆá‚¤B’b–è‰®‚ÍŽ‚Á‚Ä‚¢‚é•Ší
+	int m_ShopRows[16] = {};
+	int m_ShopRowN = 0;
+	int RowItem(int row) const { return (row >= 0 && row < m_ShopRowN) ? m_ShopRows[row] : 0; }
 	Gear GetGear(int row) const;
 	void GiveGear(int row);
 	void EquipGear(int row);
@@ -139,7 +145,7 @@ private:
 
 public:
 	void Init() override;
-	void Uninit() override {}
+	void Uninit() override;
 	void Update() override;
 	void Draw() override;
 

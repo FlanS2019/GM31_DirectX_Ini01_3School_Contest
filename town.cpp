@@ -30,9 +30,9 @@ namespace
 	public:
 		void Init() override
 		{
-			if (!BattleSound::FileExists("audio\\BGM\\syoshinsyanomachi.mp3")) return;// ファイルが無ければ何もしない
+			if (!BattleSound::FileExists("audio\\BGM\\syoshinsyanomachi.mp3")) return;
 			m_Bgm = AddComponent<Audio>();
-			m_Bgm->Load("audio\\BGM\\syoshinsyanomachi.mp3");//BGMをロード
+			m_Bgm->Load("audio\\BGM\\syoshinsyanomachi.mp3");
 			SoundManager::RegisterBgm(m_Bgm, 0.7f);
 			m_Bgm->Play(true);
 		}
@@ -54,6 +54,7 @@ namespace
 
 void Town::Init()
 {
+	World::SetHere(World::TownPlace);   // セーブした時に再開する場所
 	GameTime::Reset();
 	Arena::SetTown(true);
 
@@ -63,6 +64,7 @@ void Town::Init()
 	light->SetDiffuse(XMFLOAT4(1.00f, 0.80f, 0.62f, 1.0f));
 	light->SetAmbient(XMFLOAT4(0.34f, 0.32f, 0.40f, 1.0f));
 
+	TownMap::SetCity(0); // 最後の町
 	Manager::AddGameObject<TownMap>();
 
 	Player* player = Manager::AddGameObject<Player>();

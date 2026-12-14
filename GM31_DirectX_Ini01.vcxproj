@@ -146,6 +146,7 @@
     <ClCompile Include="townUI.cpp" />
     <ClCompile Include="areaSound.cpp" />
     <ClCompile Include="save.cpp" />
+    <ClCompile Include="city.cpp" />
     <ClCompile Include="propModel.cpp" />
     <ClCompile Include="propLayout.cpp" />
     <ClCompile Include="fireFx.cpp" />
@@ -201,6 +202,7 @@
     <ClInclude Include="townUI.h" />
     <ClInclude Include="areaSound.h" />
     <ClInclude Include="save.h" />
+    <ClInclude Include="city.h" />
     <ClInclude Include="propModel.h" />
     <ClInclude Include="propLayout.h" />
     <ClInclude Include="fireFx.h" />

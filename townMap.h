@@ -24,8 +24,11 @@ public:
 		ItemShop,    // 道具屋
 		ArmorShop,   // 防具屋
 		SkillMaster, // 剣術師範(必殺技を習う・選ぶ)
+		Blacksmith,  // 鍛冶屋(武器を鍛える。交易都市)
+		Inn,         // 宿屋(休んで記録する。交易都市)
 		Guard,       // 門番(出発)
 		Villager,    // 町の人(一言)
+		QuestKid,    // 交易都市の少年(光る石さがしの頼みごと)
 	};
 
 	struct Npc
@@ -42,6 +45,9 @@ public:
 		bool drawWeapon;
 		BlockCharacter model;
 		float phase;
+		int walkPath = -1;     // 0 以上: 街の道を歩き続ける人(話しかけられない)
+		float walkPos = 0.0f;  // 道の上の進んだ距離
+		float walkSpeed = 1.2f;
 	};
 
 	// 建物の上に浮かぶ名前(近づくと表示)
@@ -59,6 +65,11 @@ private:
 	float m_Time = 0.0f;
 	bool m_InTown = true;   // プレイヤーが町の中にいるか(出入りで場所の名前を出す)
 	bool m_GateClosed = false;
+	static int s_City;      // 0 = 最後の町 / 1 = 交易都市リーベルト(作る前に SetCity で決める)
+	void InitCity();
+	void BuildCityNpcs();
+	void AddCityWalkers();
+	void AddStoneSparkles();
 
 	void AddBox(float minX, float minZ, float maxX, float maxZ) { m_Colliders.push_back({ minX, minZ, maxX, maxZ }); }
 	void BuildNpcs();
@@ -75,6 +86,8 @@ public:
 	bool IsCullable() const override { return false; }
 
 	std::vector<Npc>& GetNpcs() { return m_Npcs; }
+	static void SetCity(int city) { s_City = city; }
+	static int GetCity() { return s_City; }
 	const std::vector<Label>& GetLabels() const { return m_Labels; }
 
 	// 町に来た時のプレイヤーの位置と向き

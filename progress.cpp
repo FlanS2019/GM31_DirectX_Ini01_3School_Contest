@@ -7,6 +7,7 @@ int Progress::s_Items[Progress::ItemCount] = {};
 bool Progress::s_Owned[Progress::WeaponCount] = {};
 int Progress::s_Equipped = Progress::Sword;
 bool Progress::s_ArmorOwned[Progress::ArmorCount] = {};
+int Progress::s_WeaponLevel[Progress::WeaponCount] = {};
 int Progress::s_ArmorEquipped = Progress::TravelerClothes;
 bool Progress::s_SpecialOwned[Progress::SpecialCount] = {};
 int Progress::s_SpecialSelected = Progress::SpecialBasic;
@@ -22,13 +23,17 @@ namespace
 	const Progress::WeaponInfo kWeapons[Progress::WeaponCount] =
 	{
 		{ "剣", "振りが速く扱いやすい片手剣。連続攻撃で手数を稼げる。", 0,
-			72, 1.32f, 0.70f, 0.70f, 0.98f, 0.13f, 0.040f, 0.22f, "速い", Progress::Prologue, false },
+			72, 1.32f, 0.70f, 0.70f, 0.98f, 0.13f, 0.040f, 0.22f, "速い", Progress::Prologue, false, 1 },
 		{ "大剣", "重く遅いが、一撃が重い両手剣。敵の体勢を大きく崩す。", 320,
-			100, 1.00f, 1.00f, 1.00f, 1.35f, 0.20f, 0.050f, 0.30f, "遅い", Progress::ToStage2, true },
+			100, 1.00f, 1.00f, 1.00f, 1.35f, 0.20f, 0.050f, 0.30f, "遅い", Progress::ToStage2, true, 3 },
 		{ "騎士の長剣", "王国騎士団の正式な長剣。剣の速さのまま、一撃が重くなった。", 650,
-			90, 1.24f, 0.88f, 0.85f, 1.12f, 0.14f, 0.045f, 0.24f, "やや速い", Progress::ToStage2, false },
+			90, 1.24f, 0.88f, 0.85f, 1.12f, 0.14f, 0.045f, 0.24f, "やや速い", Progress::ToStage2, false, 3 },
 		{ "黒鉄の大剣", "封印の騎士団が鍛えた黒鉄の大剣。大剣より重いが、敵を一撃で砕く。", 1500,
-			130, 0.92f, 1.32f, 1.30f, 1.50f, 0.23f, 0.055f, 0.32f, "とても遅い", Progress::ToFinal, true },
+			130, 0.92f, 1.32f, 1.30f, 1.50f, 0.23f, 0.055f, 0.32f, "とても遅い", Progress::ToFinal, true, 1 },
+		{ "聖剣アストレア", "交易都市に伝わる、王家の聖剣。剣の速さのまま、黒鉄の大剣を超える威力を持つ。", 2600,
+			150, 1.20f, 1.50f, 1.10f, 1.25f, 0.15f, 0.045f, 0.26f, "速い", Progress::ToFinal, false, 2 },
+		{ "破城の大剣", "城門ごと敵を叩き割るための巨大な剣。最も重く、最も強い。", 3000,
+			175, 0.88f, 1.75f, 1.60f, 1.65f, 0.26f, 0.060f, 0.34f, "とても遅い", Progress::ToFinal, true, 2 },
 	};
 
 	// 防具の性能表。色はブロックの胴・袖・縁取り・脚・靴
@@ -36,16 +41,22 @@ namespace
 	{
 		{ "旅人の服", "町で目覚めた時から着ている服。動きやすいが、守りは無いに等しい。", 0, 0, 0.0f, Progress::Prologue,
 			XMFLOAT4(0.20f, 0.36f, 0.78f, 1.0f), XMFLOAT4(0.20f, 0.36f, 0.78f, 1.0f), XMFLOAT4(0.85f, 0.70f, 0.25f, 1.0f),
-			XMFLOAT4(0.16f, 0.16f, 0.24f, 1.0f), XMFLOAT4(0.30f, 0.20f, 0.12f, 1.0f) },
+			XMFLOAT4(0.16f, 0.16f, 0.24f, 1.0f), XMFLOAT4(0.30f, 0.20f, 0.12f, 1.0f), 1 },
 		{ "革の鎧", "なめした革を重ねた軽い鎧。受けるダメージを1割減らす。", 180, 10, 0.10f, Progress::ToStage1,
 			XMFLOAT4(0.45f, 0.29f, 0.16f, 1.0f), XMFLOAT4(0.36f, 0.24f, 0.14f, 1.0f), XMFLOAT4(0.22f, 0.14f, 0.08f, 1.0f),
-			XMFLOAT4(0.26f, 0.20f, 0.15f, 1.0f), XMFLOAT4(0.20f, 0.13f, 0.08f, 1.0f) },
+			XMFLOAT4(0.26f, 0.20f, 0.15f, 1.0f), XMFLOAT4(0.20f, 0.13f, 0.08f, 1.0f), 3 },
 		{ "鋼の鎖帷子", "細かな鋼の輪を編んだ鎧。受けるダメージを2割減らす。", 520, 20, 0.20f, Progress::ToStage2,
 			XMFLOAT4(0.55f, 0.57f, 0.62f, 1.0f), XMFLOAT4(0.44f, 0.46f, 0.51f, 1.0f), XMFLOAT4(0.30f, 0.22f, 0.15f, 1.0f),
-			XMFLOAT4(0.20f, 0.20f, 0.24f, 1.0f), XMFLOAT4(0.18f, 0.15f, 0.13f, 1.0f) },
+			XMFLOAT4(0.20f, 0.20f, 0.24f, 1.0f), XMFLOAT4(0.18f, 0.15f, 0.13f, 1.0f), 3 },
 		{ "騎士の鎧", "王国騎士の板金鎧。重いが、受けるダメージを3割減らす。", 1200, 32, 0.30f, Progress::ToFinal,
 			XMFLOAT4(0.76f, 0.78f, 0.84f, 1.0f), XMFLOAT4(0.66f, 0.68f, 0.74f, 1.0f), XMFLOAT4(0.86f, 0.70f, 0.26f, 1.0f),
-			XMFLOAT4(0.45f, 0.46f, 0.52f, 1.0f), XMFLOAT4(0.30f, 0.30f, 0.34f, 1.0f) },
+			XMFLOAT4(0.45f, 0.46f, 0.52f, 1.0f), XMFLOAT4(0.30f, 0.30f, 0.34f, 1.0f), 1 },
+		{ "竜鱗の鎧", "南の山に棲んでいた竜の鱗を綴じた鎧。軽く、受けるダメージを2割5分減らす。", 900, 26, 0.25f, Progress::ToStage2,
+			XMFLOAT4(0.18f, 0.40f, 0.30f, 1.0f), XMFLOAT4(0.14f, 0.32f, 0.25f, 1.0f), XMFLOAT4(0.75f, 0.62f, 0.30f, 1.0f),
+			XMFLOAT4(0.12f, 0.20f, 0.18f, 1.0f), XMFLOAT4(0.16f, 0.12f, 0.08f, 1.0f), 2 },
+		{ "聖騎士の鎧", "白銀に金の縁取りを施した聖騎士の鎧。受けるダメージを4割減らす。", 2800, 44, 0.40f, Progress::ToFinal,
+			XMFLOAT4(0.92f, 0.92f, 0.95f, 1.0f), XMFLOAT4(0.82f, 0.83f, 0.88f, 1.0f), XMFLOAT4(0.95f, 0.76f, 0.28f, 1.0f),
+			XMFLOAT4(0.70f, 0.70f, 0.76f, 1.0f), XMFLOAT4(0.55f, 0.48f, 0.30f, 1.0f), 2 },
 	};
 
 	// 必殺技の表
@@ -75,6 +86,7 @@ void Progress::NewGame()
 	s_Owned[Sword] = true;
 	s_Equipped = Sword;
 	for (int i = 0; i < ArmorCount; i++) s_ArmorOwned[i] = false;
+	for (int i = 0; i < WeaponCount; i++) s_WeaponLevel[i] = 0;
 	s_ArmorOwned[TravelerClothes] = true;
 	s_ArmorEquipped = TravelerClothes;
 	for (int i = 0; i < SpecialCount; i++) s_SpecialOwned[i] = false;
@@ -202,4 +214,33 @@ void Progress::Import(const Snapshot& in)
 	for (int i = 0; i < 64; i++) s_Looted[i] = in.looted[i];
 	for (int i = 0; i < 8; i++) s_Discovered[i] = in.discovered[i];
 	s_PlayTime = (in.playTime >= 0.0f && in.playTime < 3600.0f * 9999.0f) ? in.playTime : 0.0f;
+}
+
+int Progress::GetEnhanceCost(int weapon)
+{
+	static const int kCost[kMaxWeaponLevel] = { 300, 650, 1100 };
+	int lv = GetWeaponLevel(weapon);
+	return (lv >= 0 && lv < kMaxWeaponLevel) ? kCost[lv] : 0;
+}
+
+bool Progress::EnhanceWeapon(int weapon)
+{
+	if (weapon < 0 || weapon >= WeaponCount || s_WeaponLevel[weapon] >= kMaxWeaponLevel) return false;
+	s_WeaponLevel[weapon]++;
+	return true;
+}
+
+void Progress::ExportExt(SnapshotExt& out)
+{
+	out = SnapshotExt{};
+	for (int i = 0; i < WeaponCount && i < 16; i++) out.weaponLevel[i] = s_WeaponLevel[i];
+}
+
+void Progress::ImportExt(const SnapshotExt& in)
+{
+	for (int i = 0; i < WeaponCount && i < 16; i++)
+	{
+		int lv = in.weaponLevel[i];
+		s_WeaponLevel[i] = (lv < 0) ? 0 : (lv > kMaxWeaponLevel ? kMaxWeaponLevel : lv);
+	}
 }

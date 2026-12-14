@@ -22,6 +22,7 @@
 
 void Forest::Init()
 {
+	World::SetHere(World::ForestPlace);   // セーブした時に再開する場所
 	GameTime::Reset();
 	Arena::SetTown(true); // アリーナは無い(カメラの柱よけをしない)
 

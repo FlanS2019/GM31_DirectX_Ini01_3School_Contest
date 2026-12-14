@@ -131,6 +131,7 @@ private:
 	bool m_InputEnabled = true;
 	bool m_TownMode = false;   // 町: 歩く・回避だけ(攻撃・ガード・技は出ない)。建物の当たりで止まる
 	bool m_FieldMode = false;  // 町の外・森・家の中: アリーナの見えない壁ではなく、建物や木の当たりで止まる
+	static float (*s_GroundFn)(float x, float z);
 	static const std::vector<Collider>* s_Colliders;
 	bool m_DemoMode = false;   // タイトル画面の飾り(入力も攻撃もしない)
 	bool m_TitleIdle = false;  // タイトル画面の待機モーション(剣を突き立てる→構え直す→肩に担ぐ…)
@@ -221,6 +222,9 @@ public:
 	static const std::vector<Collider>* GetColliders() { return s_Colliders; }
 	bool IsTownMode() const { return m_TownMode; }
 	static void SetColliders(const std::vector<Collider>* colliders) { s_Colliders = colliders; }
+	// 地面の高さ(交易都市の高台・石段など)。nullptr なら高さ 0 の平らな地面
+	static void SetGroundFunction(float (*fn)(float x, float z)) { s_GroundFn = fn; }
+	static float GroundAt(float x, float z) { return s_GroundFn ? s_GroundFn(x, z) : 0.0f; }
 	// 回復薬を使う(戦闘中 F キー)。使えたら true
 	bool TryUsePotion();
 	// 装備中の武器の見た目を style に反映する

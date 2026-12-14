@@ -28,6 +28,21 @@ void PropLayout::Clear()
 	m_Exits.clear();
 	m_Goblins.clear();
 	m_Sparkles.clear();
+	m_Heights.clear();
+}
+
+float PropLayout::GetGroundHeight(float x, float z) const
+{
+	float y = 0.0f;
+	for (const Height& h : m_Heights)
+	{
+		if (x < h.minX || x > h.maxX || z < h.minZ || z > h.maxZ) continue;
+		float v = h.y0;
+		if (h.axis == 1 && h.maxX > h.minX) v = h.y0 + (h.y1 - h.y0) * (x - h.minX) / (h.maxX - h.minX);
+		else if (h.axis == 2 && h.maxZ > h.minZ) v = h.y0 + (h.y1 - h.y0) * (z - h.minZ) / (h.maxZ - h.minZ);
+		if (v > y) y = v;
+	}
+	return y;
 }
 
 void PropLayout::AddItem(const char* name, const XMMATRIX& world, const XMFLOAT4& tint)
@@ -83,8 +98,9 @@ bool PropLayout::Load(const char* path)
 		{
 			char name[128] = {};
 			float x, y, z, yaw, sx, sy, sz;
-			if (sscanf(line, " n %127s %f %f %f %f %f %f %f", name, &x, &y, &z, &yaw, &sx, &sy, &sz) != 8) continue;
-			AddItem(name, XMMatrixScaling(sx, sy, sz) * XMMatrixRotationY(yaw) * XMMatrixTranslation(x, y, z), XMFLOAT4(1.0f, 1.0f, 1.0f, 1.0f));
+			float r = 1.0f, g = 1.0f, b = 1.0f;   // êF(è»ó™Ç≈Ç´ÇÈ)
+			if (sscanf(line, " n %127s %f %f %f %f %f %f %f %f %f %f", name, &x, &y, &z, &yaw, &sx, &sy, &sz, &r, &g, &b) < 8) continue;
+			AddItem(name, XMMatrixScaling(sx, sy, sz) * XMMatrixRotationY(yaw) * XMMatrixTranslation(x, y, z), XMFLOAT4(r, g, b, 1.0f));
 		}
 		else if (type == 'i')
 		{
@@ -127,6 +143,11 @@ bool PropLayout::Load(const char* path)
 		{
 			Camera::Blocker b;
 			if (sscanf(line, " k %f %f %f %f %f %f", &b.minX, &b.minY, &b.minZ, &b.maxX, &b.maxY, &b.maxZ) == 6) m_Blockers.push_back(b);
+		}
+		else if (type == 'h')
+		{
+			Height h{};
+			if (sscanf(line, " h %f %f %f %f %f %f %d", &h.minX, &h.minZ, &h.maxX, &h.maxZ, &h.y0, &h.y1, &h.axis) == 7) m_Heights.push_back(h);
 		}
 	}
 	fclose(file);
