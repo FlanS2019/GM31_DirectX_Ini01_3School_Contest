@@ -51,6 +51,18 @@ public:
 
 	static const Record& GetTotal() { return s_Total; }
 
+	// セーブ・ロード用 / デバッグのステージ選択用
+	struct Snapshot
+	{
+		int stage;
+		bool introSeen[8];
+		bool bossIntroSeen[8];
+		Record total;
+	};
+	static void Export(Snapshot& out);
+	static void Import(const Snapshot& in);
+	static void DebugSetStage(int stage) { s_Stage = (stage < Area1) ? Area1 : (stage > Final ? Final : stage); }
+
 	static const char* GetAreaLabel(int stage);   // 「AREA 1」など
 	static const char* GetAreaName(int stage);    // 「崩れた闘技場」など
 	static const char* GetObjective(int stage);   // 「敵をすべて倒せ」など

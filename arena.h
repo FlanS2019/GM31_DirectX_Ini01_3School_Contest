@@ -108,6 +108,7 @@ private:
 	static int s_Theme;
 	static float s_SpaceFade;     // 0→1 宇宙の背景が現れる
 	static float s_PlayRadius;
+	static float s_Size;   // 闘技場の大きさの倍率(封印の間 = ラスボス戦は広い)
 
 	void BuildFloor();
 	void BuildRim();
@@ -141,6 +142,7 @@ public:
 	// 奥の門と重なる柱は置かない(エリア1・2)
 	static bool PillarActive(int index);
 	static float GetPlayRadius() { return s_PlayRadius; }
+	static float GetSize() { return s_Size; }
 
 	// 円形の見えない壁: posをアリーナの内側に押し戻す(radiusはキャラクターの太さ)
 	static void ClampToArena(Vector3& pos, float radius);

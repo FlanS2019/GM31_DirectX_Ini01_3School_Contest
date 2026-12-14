@@ -30,9 +30,9 @@ namespace
 	public:
 		void Init() override
 		{
-			if (!BattleSound::FileExists("audio\\BGM\\town.mp3")) return;
+			if (!BattleSound::FileExists("audio\\BGM\\syoshinsyanomachi.mp3")) return;// ファイルが無ければ何もしない
 			m_Bgm = AddComponent<Audio>();
-			m_Bgm->Load("audio\\BGM\\town.mp3");
+			m_Bgm->Load("audio\\BGM\\syoshinsyanomachi.mp3");//BGMをロード
 			SoundManager::RegisterBgm(m_Bgm, 0.7f);
 			m_Bgm->Play(true);
 		}

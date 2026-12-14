@@ -62,11 +62,17 @@ class BattleBgm : public GameObject
 {
 private:
 	class Audio* m_Bgm = nullptr;
+	// 曲の切り替え(ラスボスの最終フェーズ): 今の曲を小さくしてから次の曲を少しずつ大きくする
+	const char* m_NextPath = nullptr;
+	int m_FadeState = 0;      // 0=なし 1=消えていく 2=次の曲が大きくなる
+	float m_FadeTime = 0.0f;
 
 public:
 	void Init() override;
 	void Uninit() override;
-	void Update() override {}
+	void Update() override;
+	// 戦闘中に曲を変える(ファイルが無ければ何もしない)
+	static void ChangeTrack(const char* path);
 	void Draw() override {}
 	bool IsCullable() const override { return false; }
 };

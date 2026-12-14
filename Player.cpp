@@ -16,6 +16,7 @@
 #include "minion.h"
 #include "goblin.h"
 #include "progress.h"
+#include "gameFlow.h"
 #include <cmath>
 #include <cstdio>
 
@@ -219,6 +220,30 @@ namespace
 	const float kUltRelease = 3.00f;
 	const float kUltEnd = 3.40f;
 
+	// 星墜の砲撃: 照準 → 頭上に砲台 → 充填 → 光線 → 爆発
+	// 星墜の砲撃(カット割り): 剣を掲げる → 宇宙の衛星砲が展開(見上げ) → 衛星の後ろから地上を狙う → 横から光線 → 着弾
+	const float kCanAim = 0.90f;         // カット1: 空を見上げる。衛星砲が翼を広げる
+	const float kCanCut2 = 2.30f;        // カット2: 衛星の後ろから地上の標的を狙う(充填)
+	const float kCanBeam = 3.30f;        // カット3: 横から。光線が空から落ちる
+	const float kCanBlast = 4.05f;       // 着弾・大爆発(いつものカメラに戻す)
+	const float kCanRelease = 4.70f;
+	const float kCanEnd = 5.10f;
+	const float kCanHeight = 92.0f;      // 衛星砲の高さ(宇宙)
+	const int kCanBeamTicks = 6;
+	const int kCanStars = 90;
+
+	// ルイン・ブレイク: 剣が現れる → 敵を囲む → 次々に貫く → 踏み込み → 一閃
+	const int kRuinSwords = 8;
+	const float kRuinFly = 0.80f;
+	const float kRuinSurround = 1.20f;
+	const float kRuinPierce = 1.30f;
+	const float kRuinPierceGap = 0.11f;
+	const float kRuinDash = 2.25f;
+	const float kRuinDashEnd = 2.40f;
+	const float kRuinSlash = 2.55f;
+	const float kRuinRelease = 3.10f;
+	const float kRuinEnd = 3.50f;
+
 	// ---- 武器スキル(Q): 跳び上がって叩きつける ----
 	BlockPose SkillPose(float t)
 	{
@@ -335,13 +360,44 @@ void Player::ApplyWeaponStyle(BlockStyle& style)
 	style.bladeWidth = w.bladeWidth;
 	style.bladeThickness = w.bladeThickness;
 	style.gripLength = w.gripLength;
-	if (Progress::GetEquipped() == Progress::Sword)
+	switch (Progress::GetEquipped())
 	{
+	case Progress::Sword:
 		// 剣: 明るい鋼と青銅の鍔(大剣より軽そうに見せる)
 		style.blade = XMFLOAT4(0.86f, 0.88f, 0.92f, 1.0f);
 		style.guard = XMFLOAT4(0.62f, 0.44f, 0.20f, 1.0f);
 		style.grip = XMFLOAT4(0.25f, 0.15f, 0.10f, 1.0f);
+		break;
+	case Progress::KnightSword:
+		// 騎士の長剣: 青みのある鋼と金の鍔、青い柄
+		style.blade = XMFLOAT4(0.80f, 0.86f, 0.98f, 1.0f);
+		style.bladeEdgeEmission = XMFLOAT3(0.10f, 0.16f, 0.26f);
+		style.guard = XMFLOAT4(0.92f, 0.74f, 0.28f, 1.0f);
+		style.grip = XMFLOAT4(0.16f, 0.22f, 0.45f, 1.0f);
+		break;
+	case Progress::BlackCleaver:
+		// 黒鉄の大剣: 黒い刃に赤い光の縁
+		style.blade = XMFLOAT4(0.16f, 0.15f, 0.17f, 1.0f);
+		style.bladeEmission = XMFLOAT3(0.02f, 0.0f, 0.0f);
+		style.bladeEdge = XMFLOAT4(0.95f, 0.30f, 0.15f, 1.0f);
+		style.bladeEdgeEmission = XMFLOAT3(0.55f, 0.10f, 0.03f);
+		style.guard = XMFLOAT4(0.25f, 0.22f, 0.24f, 1.0f);
+		style.grip = XMFLOAT4(0.30f, 0.06f, 0.05f, 1.0f);
+		break;
+	default:
+		break;
 	}
+}
+
+void Player::ApplyArmorStyle(BlockStyle& style)
+{
+	// 防具の見た目(胴・袖・縁取り・脚・靴の色)
+	const Progress::ArmorInfo& a = Progress::GetEquippedArmorInfo();
+	style.torso = a.torso;
+	style.sleeve = a.sleeve;
+	style.trim = a.trim;
+	style.legs = a.legs;
+	style.boots = a.boots;
 }
 
 bool Player::TryUsePotion()
@@ -656,7 +712,8 @@ void Player::Update()
 
 	// 強攻撃の溜め中は刃が光る(仕様書6.2「攻撃前に武器を構える」)/ 反撃チャンス中は刃が青く光る
 	BlockStyle style;
-	ApplyWeaponStyle(style); // 装備中の武器(剣/大剣)の形
+	ApplyArmorStyle(style);  // 装備中の防具の色
+	ApplyWeaponStyle(style); // 装備中の武器の形と色
 	if (m_State == State::Attack && m_Attack == AttackType::Heavy)
 	{
 		float glow = SmoothStep01((m_AttackTime - 0.25f) / 0.30f) * (1.0f - SmoothStep01((m_AttackTime - 0.75f) / 0.25f));
@@ -675,6 +732,12 @@ void Player::Update()
 	{
 		float k = Saturate(m_CounterTimer / 0.4f) * (0.7f + 0.3f * sinf(m_IdleTime * 25.0f));
 		style.bladeEdgeEmission = XMFLOAT3(style.bladeEdgeEmission.x + 0.3f * k, style.bladeEdgeEmission.y + 0.6f * k, style.bladeEdgeEmission.z + 1.0f * k);
+	}
+	if (GameFlow::IsFinal() && !m_FieldMode && Manager::GetGameObject<Boss>())
+	{
+		// 封印の間(ラスボス戦): タイトル画面と同じ最終形態の見た目(黒鉄の鎧と赤い亀裂)。亀裂は鼓動のように脈打つ
+		float beat = powf(0.5f + 0.5f * sinf(m_IdleTime * 5.5f), 3.0f);
+		style = BlockCharacter::MakeAwakenedStyle(style, 1.0f, beat);
 	}
 	m_Model.SetStyle(style);
 
@@ -1593,7 +1656,7 @@ void Player::OnGuard(const BossHitInfo& hit)
 {
 	m_LastHitDir = hit.direction;
 	// 仕様書8.1: 被ダメージ軽減・火花・金属音・小さなカメラ振動
-	float chip = hit.damage * 0.15f;
+	float chip = hit.damage * 0.15f * Progress::GetDamageTakenMul();
 	m_Hp -= chip;
 	if (m_Hp < 1.0f) m_Hp = 1.0f; // ガードの削りでは倒れない
 	m_DamageTaken += chip;
@@ -1625,8 +1688,9 @@ void Player::OnGuard(const BossHitInfo& hit)
 void Player::OnDamaged(const BossHitInfo& hit)
 {
 	m_LastHitDir = hit.direction;
-	m_Hp -= hit.damage;
-	m_DamageTaken += hit.damage;
+	float damage = hit.damage * Progress::GetDamageTakenMul();   // 防具で減る
+	m_Hp -= damage;
+	m_DamageTaken += damage;
 	m_ComboCount = 0;
 	m_ComboTimer = 0.0f;
 	m_CounterTimer = 0.0f;
@@ -1790,6 +1854,9 @@ bool Player::TryStartUltimate()
 	m_UltReleased = false;
 	m_UltGauge = 0.0f;
 	m_UltReadyNotified = false;
+	m_UltKind = Progress::GetSelectedSpecial();
+	m_UltStep = 0;
+	m_UltAim = boss->GetPosition();
 	m_Velocity = Vector3(0.0f, 0.0f, 0.0f);
 	m_Push = Vector3(0.0f, 0.0f, 0.0f);
 	m_CounterTimer = 0.0f;
@@ -1813,7 +1880,8 @@ bool Player::TryStartUltimate()
 	Light* light = Manager::GetGameObject<Light>();
 	if (light) light->SetOverrideMood(true, 0.85f, XMFLOAT3(0.6f, 0.7f, 1.0f));
 
-	BattleHud::ShowNotice("必殺技", 1.0f);
+	BattleHud::ShowNotice(Progress::GetSpecialInfo(m_UltKind).name, 1.2f);
+	if (m_UltKind == Progress::SpecialCannon && light) light->SetOverrideMood(true, 0.35f, XMFLOAT3(0.45f, 0.55f, 1.0f)); // 空が宇宙のように暗くなる
 	BattleHud::FlashScreen(1.0f, 1.0f, 1.0f, 0.45f);
 	BattleSound::PlayGlobal(BattleSe::Ultimate, 0.9f);
 	BattleSound::PlayGlobal(BattleSe::Impact, 1.4f, 0.6f);
@@ -1845,6 +1913,10 @@ void Player::UpdateUltimate(float dt)
 	m_UltTime += dt;
 	float t = m_UltTime;
 	m_Velocity = Vector3(0.0f, 0.0f, 0.0f);
+
+	if (m_UltKind == Progress::SpecialCannon) { UpdateUltCannon(t, prev); return; }
+	if (m_UltKind == Progress::SpecialRuinBreak) { UpdateUltRuin(t, prev); return; }
+	const bool plus = (m_UltKind == Progress::SpecialPlus);
 
 	Boss* boss = Manager::GetGameObject<Boss>();
 	EffectManager* effects = EffectManager::Get();
@@ -1896,7 +1968,7 @@ void Player::UpdateUltimate(float dt)
 		{
 			Vector3 chest = FromXM(boss->GetChestPosition());
 			Vector3 point = chest + Vector3(RandomRange(-0.4f, 0.4f), RandomRange(-0.5f, 0.4f), RandomRange(-0.4f, 0.4f));
-			ApplyUltHit(0.6f, false, point);
+			ApplyUltHit(plus ? 0.7f : 0.6f, false, point);
 		}
 		BattleSound::PlayGlobal(BattleSe::Swing, RandomRange(1.2f, 1.35f), 0.7f);
 		m_UltHitIndex++;
@@ -1924,7 +1996,7 @@ void Player::UpdateUltimate(float dt)
 		if (boss && boss->CanBeHit())
 		{
 			Vector3 chest = FromXM(boss->GetChestPosition());
-			ApplyUltHit(5.0f, true, chest);
+			ApplyUltHit(plus ? 6.0f : 5.0f, true, chest);
 			ground = Vector3(chest.x, 0.0f, chest.z);
 			flashPos = chest;
 		}
@@ -1945,6 +2017,27 @@ void Player::UpdateUltimate(float dt)
 		BattleHud::FlashScreen(1.0f, 0.95f, 0.8f, 0.6f);
 		BattleSound::PlayGlobal(BattleSe::Ultimate, 0.7f, 1.0f);
 		BattleSound::PlayGlobal(BattleSe::Impact, 0.55f, 1.2f);
+	}
+
+	// 極: とどめの後に、追い打ちの斬撃と衝撃波が三度走る
+	if (plus && m_UltFinalDone)
+	{
+		while (m_UltStep < 3 && t >= kUltFinalHit + 0.13f * (m_UltStep + 1))
+		{
+			Vector3 at = boss ? FromXM(boss->GetChestPosition()) : m_Position;
+			if (boss && boss->CanBeHit()) ApplyUltHit(0.8f, false, at + Vector3(RandomRange(-0.5f, 0.5f), RandomRange(-0.3f, 0.5f), RandomRange(-0.5f, 0.5f)));
+			if (effects)
+			{
+				Vector3 ground(at.x, 0.0f, at.z);
+				effects->SpawnShockwave(ground, 6.0f + 2.0f * m_UltStep, true);
+				effects->SpawnColoredFlash(at, 2.6f, XMFLOAT3(1.0f, 0.45f, 0.20f), 0.25f);
+				effects->SpawnSparks(at, Vector3(0.0f, 1.0f, 0.0f), 30, SparkStyle::Heavy);
+			}
+			Minion::DamageInRadius(Vector3(at.x, 0.0f, at.z), 10.0f, 200.0f, s_NextHitId++);
+			if (camera) camera->AddShake(0.3f, 0.2f);
+			BattleSound::PlayGlobal(BattleSe::SwingHeavy, 0.75f + 0.1f * m_UltStep, 0.9f);
+			m_UltStep++;
+		}
 	}
 
 	// 通常時間に戻る
@@ -1968,6 +2061,19 @@ void Player::UpdateUltimate(float dt)
 BlockPose Player::BuildUltimatePose() const
 {
 	float t = m_UltTime;
+	// 砲撃・ルイン・ブレイクは、連斬の動きの一部を時間を置き換えて使う
+	if (m_UltKind == Progress::SpecialCannon)
+	{
+		if (t < kCanBlast) t = (t < 0.8f) ? t : kUltDashStart - 0.05f;       // 剣を天へ掲げたまま(光線が落ちるまで)
+		else t = kUltFinalHit + (t - kCanBlast);                             // 振り下ろして構え直す
+	}
+	else if (m_UltKind == Progress::SpecialRuinBreak)
+	{
+		if (t < kRuinDash) t = (t < 0.8f) ? t : kUltDashStart - 0.05f;
+		else if (t < kRuinDashEnd) t = kUltDashStart + (t - kRuinDash) / (kRuinDashEnd - kRuinDash) * (kUltDashEnd - kUltDashStart);
+		else if (t < kRuinSlash) t = kUltRaiseStart + (t - kRuinDashEnd) / (kRuinSlash - kRuinDashEnd) * (kUltFinalHit - kUltRaiseStart);
+		else t = kUltFinalHit + (t - kRuinSlash);
+	}
 	if (t < kUltDashStart)
 	{
 		BlockPose p = BlockPose::Lerp(GuardPose(), UltChargePose(), SmoothStep01(t / 0.4f));
@@ -2003,6 +2109,323 @@ BlockPose Player::BuildUltimatePose() const
 void Player::Draw()
 {
 	m_Model.Draw();
+	if (m_State == State::Ultimate) DrawUltFx();
+}
+
+// ===========================================================================
+// 必殺技: 星墜の砲撃・ルイン・ブレイク(追加改修・最終強化指示書 6章)
+// ===========================================================================
+XMFLOAT3 Player::UltEnergyColor() const
+{
+	// 装備中の剣でエネルギーの色を変える
+	switch (Progress::GetEquipped())
+	{
+	case Progress::Greatsword:   return XMFLOAT3(1.0f, 0.55f, 0.20f);
+	case Progress::KnightSword:  return XMFLOAT3(0.45f, 0.70f, 1.0f);
+	case Progress::BlackCleaver: return XMFLOAT3(1.0f, 0.18f, 0.08f);
+	default:                     return XMFLOAT3(0.75f, 0.92f, 1.0f);
+	}
+}
+
+void Player::UpdateUltCannon(float t, float prev)
+{
+	Boss* boss = Manager::GetGameObject<Boss>();
+	EffectManager* effects = EffectManager::Get();
+	Camera* camera = Manager::GetGameObject<Camera>();
+	FaceBoss(1.0f / 60.0f, 20.0f);
+	if (boss) m_UltAim = boss->GetPosition();
+	Vector3 aim(m_UltAim.x, 0.0f, m_UltAim.z);
+	Vector3 sat = aim + Vector3(0.0f, kCanHeight, 0.0f);
+	Vector3 muzzle = sat - Vector3(0.0f, 13.0f, 0.0f);
+
+	// カメラのための向き: 標的からプレイヤーへ(d)と、その横(side)
+	Vector3 d(m_Position.x - aim.x, 0.0f, m_Position.z - aim.z);
+	if (d.length() < 0.01f) d = Vector3(0.0f, 0.0f, -1.0f);
+	d.normalize();
+	Vector3 side(d.z, 0.0f, -d.x);
+
+	// ---- カット割り(位置と注視点を毎フレーム決める) ----
+	if (camera)
+	{
+		if (t >= kCanAim && t < kCanCut2)
+		{
+			// カット1: プレイヤーの足元から空を見上げる。ゆっくり寄る
+			float u = (t - kCanAim) / (kCanCut2 - kCanAim);
+			Vector3 eye = m_Position + d * (3.2f - u * 0.8f) + side * 1.6f + Vector3(0.0f, 0.8f, 0.0f);
+			camera->SetMode(Camera::Mode::Script);
+			camera->SetScriptView(eye, sat + side * (4.0f * (1.0f - u)), 0.22f - u * 0.10f);
+		}
+		else if (t >= kCanCut2 && t < kCanBeam)
+		{
+			// カット2: 宇宙の衛星砲の肩越しに、はるか下の標的を見下ろす
+			float u = (t - kCanCut2) / (kCanBeam - kCanCut2);
+			Vector3 eye = sat + side * (17.0f - u * 3.0f) + d * 9.0f + Vector3(0.0f, 7.0f - u * 2.0f, 0.0f);
+			camera->SetScriptView(eye, aim + Vector3(0.0f, 1.0f, 0.0f), -0.08f - u * 0.10f);
+		}
+		else if (t >= kCanBeam && t < kCanBlast + 0.35f)
+		{
+			// カット3: 横から。空から落ちる光の柱と、照らされる標的
+			float u = (t - kCanBeam) / (kCanBlast + 0.35f - kCanBeam);
+			Vector3 eye = aim + side * (24.0f - u * 4.0f) + d * 8.0f + Vector3(0.0f, 4.0f, 0.0f);
+			camera->SetScriptView(eye, aim + Vector3(0.0f, 9.0f - u * 5.0f, 0.0f), 0.20f);
+		}
+		else if (t >= kCanBlast + 0.35f && camera->GetMode() == Camera::Mode::Script)
+		{
+			// いつものカメラへ戻す(爆発の余韻)
+			camera->SetMode(Camera::Mode::Battle);
+			camera->SetCinematic(2);
+		}
+	}
+
+	// 剣を天へ掲げてエネルギーを送る
+	if (effects && t < kCanAim) effects->SpawnConverge(FromXM(m_Model.GetBladeTip()), 3, 1.8f, SparkStyle::Heavy);
+	if (prev < kCanAim && t >= kCanAim)
+	{
+		BattleHud::FlashScreen(0.5f, 0.7f, 1.0f, 0.30f);
+		BattleSound::PlayGlobal(BattleSe::Ultimate, 0.55f, 0.8f);
+	}
+	// 照準(標的の足元に大きな円)
+	if (prev < kCanCut2 && t >= kCanCut2)
+	{
+		if (effects) effects->SpawnTargetMarker(aim, 5.5f, (kCanBlast - kCanCut2), XMFLOAT3(0.35f, 0.65f, 1.0f));
+		BattleSound::PlayGlobal(BattleSe::Guard, 0.5f, 0.8f);
+	}
+	// 充填: 砲口に光が集まる
+	if (effects && t >= kCanAim + 0.6f && t < kCanBeam)
+	{
+		effects->SpawnConverge(muzzle, 5, 6.0f, SparkStyle::Heavy);
+	}
+	if (prev < kCanBeam && t >= kCanBeam)
+	{
+		BattleHud::FlashScreen(0.7f, 0.85f, 1.0f, 0.45f);
+		BattleSound::PlayGlobal(BattleSe::Impact, 0.45f, 1.2f);
+		BattleSound::PlayGlobal(BattleSe::Ultimate, 0.45f, 1.0f);
+	}
+	// 光線: 何度も当たる
+	while (m_UltStep < kCanBeamTicks && t >= kCanBeam + (kCanBlast - kCanBeam) * (m_UltStep + 0.5f) / kCanBeamTicks)
+	{
+		if (boss && boss->CanBeHit())
+		{
+			Vector3 chest = FromXM(boss->GetChestPosition());
+			ApplyUltHit(0.7f, false, chest + Vector3(RandomRange(-0.4f, 0.4f), RandomRange(-0.3f, 0.6f), RandomRange(-0.4f, 0.4f)));
+		}
+		if (effects) effects->SpawnSparks(aim + Vector3(0.0f, 0.3f, 0.0f), Vector3(0.0f, 1.0f, 0.0f), 36, SparkStyle::Heavy, 1.3f);
+		if (camera) camera->AddShake(0.3f, 0.15f);
+		m_UltStep++;
+	}
+	// 着弾の大爆発
+	if (!m_UltFinalDone && t >= kCanBlast)
+	{
+		m_UltFinalDone = true;
+		if (boss && boss->CanBeHit()) ApplyUltHit(7.5f, true, FromXM(boss->GetChestPosition()));
+		if (effects)
+		{
+			effects->SpawnShockwave(aim, 14.0f, true);
+			effects->SpawnShockwave(aim, 8.0f, false);
+			effects->SpawnColoredFlash(aim + Vector3(0.0f, 2.0f, 0.0f), 8.0f, XMFLOAT3(0.6f, 0.8f, 1.0f), 0.55f);
+			effects->SpawnDebris(aim, 46, 2.2f);
+			effects->SpawnEmbers(aim + Vector3(0.0f, 1.5f, 0.0f), 70, 2.6f, SparkStyle::Heavy);
+		}
+		Minion::DamageInRadius(aim, 14.0f, 900.0f, s_NextHitId++);
+		if (camera) { camera->AddShake(1.0f, 0.9f); camera->AddFovKick(-0.2f); }
+		BattleHud::FlashScreen(1.0f, 1.0f, 1.0f, 0.75f);
+		BattleSound::PlayGlobal(BattleSe::Ultimate, 0.5f, 1.2f);
+		BattleSound::PlayGlobal(BattleSe::Impact, 0.4f, 1.3f);
+	}
+	if (!m_UltReleased && t >= kCanRelease)
+	{
+		m_UltReleased = true;
+		if (boss) boss->SetFrozen(false);
+		if (camera)
+		{
+			if (camera->GetMode() == Camera::Mode::Script) camera->SetMode(Camera::Mode::Battle);
+			camera->SetCinematic(0);
+		}
+		Light* light = Manager::GetGameObject<Light>();
+		if (light) light->SetOverrideMood(false);
+		if (boss && !boss->IsDead()) GameTime::SlowMotion(0.5f, 0.45f);
+	}
+	if (t >= kCanEnd)
+	{
+		m_State = State::Move;
+		m_InvulnTimer = 0.3f;
+	}
+}
+
+void Player::UpdateUltRuin(float t, float prev)
+{
+	Boss* boss = Manager::GetGameObject<Boss>();
+	EffectManager* effects = EffectManager::Get();
+	Camera* camera = Manager::GetGameObject<Camera>();
+	if (t < kRuinDash || t > kRuinDashEnd) FaceBoss(1.0f / 60.0f, 20.0f);
+	if (boss) m_UltAim = boss->GetPosition();
+	XMFLOAT3 c = UltEnergyColor();
+
+	if (prev < kRuinFly && t >= kRuinFly)
+	{
+		BattleSound::PlayGlobal(BattleSe::Dodge, 1.3f, 0.8f);
+		if (camera) camera->SetCinematic(2);
+	}
+	// 剣が次々に貫く
+	while (m_UltStep < kRuinSwords && t >= kRuinPierce + kRuinPierceGap * m_UltStep)
+	{
+		if (boss && boss->CanBeHit())
+		{
+			Vector3 chest = FromXM(boss->GetChestPosition());
+			ApplyUltHit(0.7f, false, chest + Vector3(RandomRange(-0.4f, 0.4f), RandomRange(-0.4f, 0.4f), RandomRange(-0.4f, 0.4f)));
+			if (effects) effects->SpawnColoredFlash(chest, 1.4f, c, 0.15f);
+		}
+		Minion::DamageInRadius(Vector3(m_UltAim.x, 0.0f, m_UltAim.z), 5.0f, 120.0f, s_NextHitId++);
+		BattleSound::PlayGlobal(BattleSe::Swing, RandomRange(1.4f, 1.6f), 0.6f);
+		m_UltStep++;
+	}
+	// 踏み込み
+	if (!m_UltDashStarted && t >= kRuinDash)
+	{
+		m_UltDashStarted = true;
+		m_UltStart = m_Position;
+		m_UltTarget = m_Position;
+		Vector3 dir(m_UltAim.x - m_Position.x, 0.0f, m_UltAim.z - m_Position.z);
+		float len = dir.length();
+		float stop = Boss::kRadius + kRadius + 0.9f;
+		if (len > stop) m_UltTarget = m_Position + dir * ((len - stop) / len);
+		BattleSound::PlayGlobal(BattleSe::Dodge, 0.8f, 1.0f);
+	}
+	if (m_UltDashStarted && t <= kRuinDashEnd + 0.02f)
+	{
+		float u = Saturate((t - kRuinDash) / (kRuinDashEnd - kRuinDash));
+		m_Position = m_UltStart + (m_UltTarget - m_UltStart) * EaseOutCubic(u);
+	}
+	// 巨大な一閃
+	if (!m_UltFinalDone && t >= kRuinSlash)
+	{
+		m_UltFinalDone = true;
+		Vector3 at = boss ? FromXM(boss->GetChestPosition()) : m_Position + Vector3(0.0f, 1.5f, 0.0f);
+		if (boss && boss->CanBeHit()) ApplyUltHit(6.0f, true, at);
+		Vector3 ground(at.x, 0.0f, at.z);
+		if (effects)
+		{
+			effects->SpawnShockwave(ground, 10.0f, true);
+			effects->SpawnColoredFlash(at, 5.0f, c, 0.45f);
+			effects->SpawnSparks(at, Vector3(0.0f, 1.0f, 0.0f), 70, SparkStyle::Heavy, 1.3f);
+			effects->SpawnDebris(ground, 24, 1.5f);
+		}
+		Minion::DamageInRadius(ground, 9.0f, 600.0f, s_NextHitId++);
+		if (camera) camera->AddFovKick(-0.18f);
+		BattleHud::FlashScreen(c.x, c.y, c.z, 0.55f);
+		BattleSound::PlayGlobal(BattleSe::Ultimate, 0.75f, 1.0f);
+		BattleSound::PlayGlobal(BattleSe::Impact, 0.55f, 1.2f);
+	}
+	if (!m_UltReleased && t >= kRuinRelease)
+	{
+		m_UltReleased = true;
+		if (boss) boss->SetFrozen(false);
+		if (camera) camera->SetCinematic(0);
+		Light* light = Manager::GetGameObject<Light>();
+		if (light) light->SetOverrideMood(false);
+		if (boss && !boss->IsDead()) GameTime::SlowMotion(0.5f, 0.45f);
+	}
+	if (t >= kRuinEnd)
+	{
+		m_State = State::Move;
+		m_InvulnTimer = 0.3f;
+	}
+}
+
+void Player::DrawUltFx() const
+{
+	float t = m_UltTime;
+	XMFLOAT3 c = UltEnergyColor();
+	Vector3 aim(m_UltAim.x, 0.0f, m_UltAim.z);
+
+	if (m_UltKind == Progress::SpecialCannon && t >= kCanAim - 0.2f && t < kCanRelease)
+	{
+		// ---- 宇宙に浮かぶ衛星砲「星墜」 ----
+		Vector3 sat = aim + Vector3(0.0f, kCanHeight, 0.0f);
+		float unfold = SmoothStep01((t - kCanAim) / 0.9f);                 // 翼が開く
+		float charge = SmoothStep01((t - kCanAim - 0.6f) / (kCanBeam - kCanAim - 0.6f));
+		float leave = SmoothStep01((t - kCanBlast - 0.2f) / 0.5f);         // 撃ち終わると光が消える
+		float spin = t * 0.6f;
+		XMFLOAT4 metal(0.20f, 0.21f, 0.27f, 1.0f);
+		XMFLOAT4 dark(0.10f, 0.11f, 0.15f, 1.0f);
+		XMFLOAT4 gold(0.70f, 0.58f, 0.30f, 1.0f);
+		XMFLOAT4 panel(0.10f, 0.16f, 0.36f, 1.0f);
+		XMFLOAT3 glow(0.5f * charge * (1.0f - leave), 0.9f * charge * (1.0f - leave), 1.8f * charge * (1.0f - leave));
+
+		// 星(見上げた時に宇宙に見えるよう、衛星の周りの大きな球の上に小さな光をまく)
+		for (int i = 0; i < kCanStars; i++)
+		{
+			float h1 = sinf(i * 12.9898f) * 43758.5453f; h1 -= floorf(h1);
+			float h2 = sinf(i * 78.233f) * 12345.678f; h2 -= floorf(h2);
+			float a = h1 * XM_2PI;
+			float el = 0.15f + h2 * 1.3f;
+			Vector3 p = sat + Vector3(cosf(el) * sinf(a) * 70.0f, sinf(el) * 70.0f - 10.0f, cosf(el) * cosf(a) * 70.0f);
+			float tw = 0.6f + 0.4f * sinf(t * 5.0f + i);
+			BlockMesh::DrawBox(XMFLOAT3(p.x, p.y, p.z), XMFLOAT3(0.35f, 0.35f, 0.35f), 0.0f, XMFLOAT4(1.0f, 1.0f, 1.0f, 1.0f), XMFLOAT3(1.6f * tw, 1.6f * tw, 1.8f * tw));
+		}
+		// 本体・砲身・砲口
+		BlockMesh::DrawBox(XMFLOAT3(sat.x, sat.y, sat.z), XMFLOAT3(7.0f, 5.0f, 7.0f), spin * 0.3f, metal);
+		BlockMesh::DrawBox(XMFLOAT3(sat.x, sat.y + 3.2f, sat.z), XMFLOAT3(4.0f, 1.6f, 4.0f), -spin * 0.3f, dark);
+		BlockMesh::DrawBox(XMFLOAT3(sat.x, sat.y - 7.0f, sat.z), XMFLOAT3(2.8f, 9.0f, 2.8f), spin, dark);
+		BlockMesh::DrawBox(XMFLOAT3(sat.x, sat.y - 11.8f, sat.z), XMFLOAT3(4.6f, 0.9f, 4.6f), spin * 2.0f, gold, glow);
+		BlockMesh::DrawBox(XMFLOAT3(sat.x, sat.y - 12.8f, sat.z), XMFLOAT3(2.0f, 0.5f, 2.0f), 0.0f, XMFLOAT4(0.8f, 0.9f, 1.0f, 1.0f), XMFLOAT3(glow.x * 2.0f, glow.y * 2.0f, glow.z * 2.0f));
+		// 回る輪(3本)
+		for (int k = 0; k < 3; k++)
+		{
+			float ra = spin * (1.5f + k * 0.7f) * ((k % 2) ? -1.0f : 1.0f);
+			BlockMesh::DrawBox(XMFLOAT3(sat.x, sat.y - 3.0f - k * 2.6f, sat.z), XMFLOAT3(10.0f - k * 1.8f, 0.35f, 0.7f), ra, gold, glow);
+			BlockMesh::DrawBox(XMFLOAT3(sat.x, sat.y - 3.0f - k * 2.6f, sat.z), XMFLOAT3(0.7f, 0.35f, 10.0f - k * 1.8f), ra, gold, glow);
+		}
+		// 太陽光の翼(左右に開く)
+		for (int sgn = -1; sgn <= 1; sgn += 2)
+		{
+			float len = 18.0f * unfold;
+			float yaw = spin * 0.3f;
+			float cx = sinf(yaw + XM_PIDIV2) * (3.5f + len * 0.5f) * sgn;
+			float cz = cosf(yaw + XM_PIDIV2) * (3.5f + len * 0.5f) * sgn;
+			BlockMesh::DrawBox(XMFLOAT3(sat.x + cx, sat.y + 0.5f, sat.z + cz), XMFLOAT3(len, 0.25f, 5.0f), yaw + XM_PIDIV2, panel, XMFLOAT3(0.05f, 0.10f + glow.y * 0.1f, 0.25f + glow.z * 0.1f));
+			BlockMesh::DrawBox(XMFLOAT3(sat.x + cx, sat.y + 0.5f, sat.z + cz), XMFLOAT3(len, 0.3f, 0.3f), yaw + XM_PIDIV2, gold);
+		}
+		// 光の柱(空から地上へ)
+		if (t >= kCanBeam && t < kCanBlast + 0.3f)
+		{
+			float w = 3.0f + 0.7f * sinf(t * 60.0f);
+			if (t > kCanBlast) w *= 1.0f - (t - kCanBlast) / 0.3f;
+			float top = sat.y - 13.0f;
+			BlockMesh::DrawBox(XMFLOAT3(aim.x, top * 0.5f, aim.z), XMFLOAT3(w, top, w), t * 4.0f, XMFLOAT4(0.8f, 0.9f, 1.0f, 1.0f), XMFLOAT3(1.6f, 2.0f, 2.8f));
+			BlockMesh::DrawBox(XMFLOAT3(aim.x, top * 0.5f, aim.z), XMFLOAT3(w * 0.45f, top, w * 0.45f), 0.0f, XMFLOAT4(1.0f, 1.0f, 1.0f, 1.0f), XMFLOAT3(3.2f, 3.2f, 3.2f));
+			// 足元で広がる光の輪
+			float r = 3.0f + fmodf(t * 18.0f, 6.0f);
+			BlockMesh::DrawBox(XMFLOAT3(aim.x, 0.08f, aim.z), XMFLOAT3(r, 0.06f, r), t * 2.0f, XMFLOAT4(0.7f, 0.85f, 1.0f, 1.0f), XMFLOAT3(1.0f, 1.4f, 2.0f));
+		}
+	}
+
+	if (m_UltKind == Progress::SpecialRuinBreak && t < kRuinSlash + 0.1f)
+	{
+		// 剣のエネルギー体: プレイヤーの周りに現れ → 敵を囲み → 次々に突き刺さる
+		const float len = 1.8f * (Progress::GetEquippedInfo().bladeLength / 1.0f);
+		XMFLOAT3 emi(c.x * 1.6f, c.y * 1.6f, c.z * 1.6f);
+		XMFLOAT4 col(c.x * 0.6f + 0.4f, c.y * 0.6f + 0.4f, c.z * 0.6f + 0.4f, 1.0f);
+		for (int i = 0; i < kRuinSwords; i++)
+		{
+			float hitAt = kRuinPierce + kRuinPierceGap * i;
+			if (t > hitAt + 0.35f) continue;   // 貫いた剣は消える
+			float a = (float)i / kRuinSwords * XM_2PI + t * 0.9f;
+			Vector3 home = m_Position + Vector3(sinf(a) * 1.7f, 1.8f + 0.2f * sinf(t * 4.0f + i), cosf(a) * 1.7f);
+			Vector3 ring = aim + Vector3(sinf(a) * 4.2f, 1.9f, cosf(a) * 4.2f);
+			Vector3 center = aim + Vector3(0.0f, 1.9f, 0.0f);
+			Vector3 pos;
+			float appear = Saturate(t / 0.5f);
+			if (t < kRuinFly) pos = home;
+			else if (t < kRuinSurround) pos = home + (ring - home) * EaseOutCubic((t - kRuinFly) / (kRuinSurround - kRuinFly));
+			else if (t < hitAt) pos = ring;
+			else pos = ring + (center - ring) * Saturate((t - hitAt) / 0.08f);
+			Vector3 toCenter(center.x - pos.x, 0.0f, center.z - pos.z);
+			float yaw = (t < kRuinFly) ? a : atan2f(toCenter.x, toCenter.z);
+			BlockMesh::DrawBox(XMFLOAT3(pos.x, pos.y, pos.z), XMFLOAT3(0.16f * appear, 0.06f * appear, len * appear), yaw, col, emi);
+			BlockMesh::DrawBox(XMFLOAT3(pos.x - sinf(yaw) * len * 0.5f, pos.y, pos.z - cosf(yaw) * len * 0.5f), XMFLOAT3(0.6f * appear, 0.1f * appear, 0.1f * appear), yaw, col, emi);
+		}
+	}
 }
 
 // ---------------------------------------------------------------------------

@@ -6,10 +6,15 @@ int Progress::s_Runes = 0;
 int Progress::s_Items[Progress::ItemCount] = {};
 bool Progress::s_Owned[Progress::WeaponCount] = {};
 int Progress::s_Equipped = Progress::Sword;
+bool Progress::s_ArmorOwned[Progress::ArmorCount] = {};
+int Progress::s_ArmorEquipped = Progress::TravelerClothes;
+bool Progress::s_SpecialOwned[Progress::SpecialCount] = {};
+int Progress::s_SpecialSelected = Progress::SpecialBasic;
 int Progress::s_Story = Progress::Prologue;
 bool Progress::s_MayorHeard[Progress::Ending + 1] = {};
 int Progress::s_LastGain = 0;
 float Progress::s_GainTimer = 0.0f;
+float Progress::s_PlayTime = 0.0f;
 
 namespace
 {
@@ -17,9 +22,39 @@ namespace
 	const Progress::WeaponInfo kWeapons[Progress::WeaponCount] =
 	{
 		{ "剣", "振りが速く扱いやすい片手剣。連続攻撃で手数を稼げる。", 0,
-			72, 1.32f, 0.70f, 0.70f, 0.98f, 0.13f, 0.040f, 0.22f, "速い" },
+			72, 1.32f, 0.70f, 0.70f, 0.98f, 0.13f, 0.040f, 0.22f, "速い", Progress::Prologue, false },
 		{ "大剣", "重く遅いが、一撃が重い両手剣。敵の体勢を大きく崩す。", 320,
-			100, 1.00f, 1.00f, 1.00f, 1.35f, 0.20f, 0.050f, 0.30f, "遅い" },
+			100, 1.00f, 1.00f, 1.00f, 1.35f, 0.20f, 0.050f, 0.30f, "遅い", Progress::ToStage2, true },
+		{ "騎士の長剣", "王国騎士団の正式な長剣。剣の速さのまま、一撃が重くなった。", 650,
+			90, 1.24f, 0.88f, 0.85f, 1.12f, 0.14f, 0.045f, 0.24f, "やや速い", Progress::ToStage2, false },
+		{ "黒鉄の大剣", "封印の騎士団が鍛えた黒鉄の大剣。大剣より重いが、敵を一撃で砕く。", 1500,
+			130, 0.92f, 1.32f, 1.30f, 1.50f, 0.23f, 0.055f, 0.32f, "とても遅い", Progress::ToFinal, true },
+	};
+
+	// 防具の性能表。色はブロックの胴・袖・縁取り・脚・靴
+	const Progress::ArmorInfo kArmors[Progress::ArmorCount] =
+	{
+		{ "旅人の服", "町で目覚めた時から着ている服。動きやすいが、守りは無いに等しい。", 0, 0, 0.0f, Progress::Prologue,
+			XMFLOAT4(0.20f, 0.36f, 0.78f, 1.0f), XMFLOAT4(0.20f, 0.36f, 0.78f, 1.0f), XMFLOAT4(0.85f, 0.70f, 0.25f, 1.0f),
+			XMFLOAT4(0.16f, 0.16f, 0.24f, 1.0f), XMFLOAT4(0.30f, 0.20f, 0.12f, 1.0f) },
+		{ "革の鎧", "なめした革を重ねた軽い鎧。受けるダメージを1割減らす。", 180, 10, 0.10f, Progress::ToStage1,
+			XMFLOAT4(0.45f, 0.29f, 0.16f, 1.0f), XMFLOAT4(0.36f, 0.24f, 0.14f, 1.0f), XMFLOAT4(0.22f, 0.14f, 0.08f, 1.0f),
+			XMFLOAT4(0.26f, 0.20f, 0.15f, 1.0f), XMFLOAT4(0.20f, 0.13f, 0.08f, 1.0f) },
+		{ "鋼の鎖帷子", "細かな鋼の輪を編んだ鎧。受けるダメージを2割減らす。", 520, 20, 0.20f, Progress::ToStage2,
+			XMFLOAT4(0.55f, 0.57f, 0.62f, 1.0f), XMFLOAT4(0.44f, 0.46f, 0.51f, 1.0f), XMFLOAT4(0.30f, 0.22f, 0.15f, 1.0f),
+			XMFLOAT4(0.20f, 0.20f, 0.24f, 1.0f), XMFLOAT4(0.18f, 0.15f, 0.13f, 1.0f) },
+		{ "騎士の鎧", "王国騎士の板金鎧。重いが、受けるダメージを3割減らす。", 1200, 32, 0.30f, Progress::ToFinal,
+			XMFLOAT4(0.76f, 0.78f, 0.84f, 1.0f), XMFLOAT4(0.66f, 0.68f, 0.74f, 1.0f), XMFLOAT4(0.86f, 0.70f, 0.26f, 1.0f),
+			XMFLOAT4(0.45f, 0.46f, 0.52f, 1.0f), XMFLOAT4(0.30f, 0.30f, 0.34f, 1.0f) },
+	};
+
+	// 必殺技の表
+	const Progress::SpecialInfo kSpecials[Progress::SpecialCount] =
+	{
+		{ "黒鉄の連斬", "踏み込んで斬撃を浴びせ、渾身の一撃で締める。最初から使える技。", 0, Progress::Prologue, 3 },
+		{ "黒鉄の連斬・極", "連斬の強化版。とどめの後に追い打ちの斬撃と衝撃波が三度走る。", 600, Progress::ToStage2, 4 },
+		{ "ルイン・ブレイク", "剣のエネルギー体で敵を囲み、次々と貫いてから巨大な一閃で締める。剣の種類で色が変わる。", 900, Progress::ToStage2, 4 },
+		{ "星墜の砲撃", "頭上の空に巨大な砲台を呼び、標的へ光線を撃ち下ろす。周りの敵もまとめて吹き飛ばす。", 1400, Progress::ToFinal, 5 },
 	};
 
 	const Progress::ItemInfo kItems[Progress::ItemCount] =
@@ -39,12 +74,19 @@ void Progress::NewGame()
 	for (int i = 0; i < WeaponCount; i++) s_Owned[i] = false;
 	s_Owned[Sword] = true;
 	s_Equipped = Sword;
+	for (int i = 0; i < ArmorCount; i++) s_ArmorOwned[i] = false;
+	s_ArmorOwned[TravelerClothes] = true;
+	s_ArmorEquipped = TravelerClothes;
+	for (int i = 0; i < SpecialCount; i++) s_SpecialOwned[i] = false;
+	s_SpecialOwned[SpecialBasic] = true;
+	s_SpecialSelected = SpecialBasic;
 	s_Story = Prologue;
 	for (int i = 0; i <= Ending; i++) s_MayorHeard[i] = false;
 	for (int i = 0; i < 64; i++) s_Looted[i] = false;
 	for (int i = 0; i < 8; i++) s_Discovered[i] = false;
 	s_LastGain = 0;
 	s_GainTimer = 0.0f;
+	s_PlayTime = 0.0f;
 }
 
 void Progress::AddRunes(int amount)
@@ -106,4 +148,58 @@ const char* Progress::GetObjective()
 	case ToFinal:  return "深い森の奥の封印の門から「封印の間」へ向かう";
 	default:       return "災厄は去った";
 	}
+}
+
+const Progress::ArmorInfo& Progress::GetArmorInfo(int armor)
+{
+	if (armor < 0 || armor >= ArmorCount) armor = 0;
+	return kArmors[armor];
+}
+
+const Progress::SpecialInfo& Progress::GetSpecialInfo(int sp)
+{
+	if (sp < 0 || sp >= SpecialCount) sp = 0;
+	return kSpecials[sp];
+}
+
+// ---------------------------------------------------------------------------
+// セーブ・ロード用
+// ---------------------------------------------------------------------------
+void Progress::Export(Snapshot& out)
+{
+	out = Snapshot{};
+	out.runes = s_Runes;
+	for (int i = 0; i < ItemCount && i < 8; i++) out.items[i] = s_Items[i];
+	for (int i = 0; i < WeaponCount && i < 16; i++) out.owned[i] = s_Owned[i];
+	out.equipped = s_Equipped;
+	for (int i = 0; i < ArmorCount && i < 16; i++) out.armorOwned[i] = s_ArmorOwned[i];
+	out.armorEquipped = s_ArmorEquipped;
+	for (int i = 0; i < SpecialCount && i < 16; i++) out.specialOwned[i] = s_SpecialOwned[i];
+	out.specialSelected = s_SpecialSelected;
+	out.story = s_Story;
+	for (int i = 0; i <= Ending && i < 8; i++) out.mayorHeard[i] = s_MayorHeard[i];
+	for (int i = 0; i < 64; i++) out.looted[i] = s_Looted[i];
+	for (int i = 0; i < 8; i++) out.discovered[i] = s_Discovered[i];
+	out.playTime = s_PlayTime;
+}
+
+void Progress::Import(const Snapshot& in)
+{
+	NewGame();
+	s_Runes = (in.runes < 0) ? 0 : (in.runes > 99999 ? 99999 : in.runes);
+	for (int i = 0; i < ItemCount && i < 8; i++) s_Items[i] = (in.items[i] < 0) ? 0 : (in.items[i] > kMaxItems ? kMaxItems : in.items[i]);
+	for (int i = 0; i < WeaponCount && i < 16; i++) s_Owned[i] = in.owned[i];
+	s_Owned[Sword] = true;
+	s_Equipped = (in.equipped >= 0 && in.equipped < WeaponCount && s_Owned[in.equipped]) ? in.equipped : Sword;
+	for (int i = 0; i < ArmorCount && i < 16; i++) s_ArmorOwned[i] = in.armorOwned[i];
+	s_ArmorOwned[TravelerClothes] = true;
+	s_ArmorEquipped = (in.armorEquipped >= 0 && in.armorEquipped < ArmorCount && s_ArmorOwned[in.armorEquipped]) ? in.armorEquipped : TravelerClothes;
+	for (int i = 0; i < SpecialCount && i < 16; i++) s_SpecialOwned[i] = in.specialOwned[i];
+	s_SpecialOwned[SpecialBasic] = true;
+	s_SpecialSelected = (in.specialSelected >= 0 && in.specialSelected < SpecialCount && s_SpecialOwned[in.specialSelected]) ? in.specialSelected : SpecialBasic;
+	s_Story = (in.story < Prologue) ? Prologue : (in.story > Ending ? Ending : in.story);
+	for (int i = 0; i <= Ending && i < 8; i++) s_MayorHeard[i] = in.mayorHeard[i];
+	for (int i = 0; i < 64; i++) s_Looted[i] = in.looted[i];
+	for (int i = 0; i < 8; i++) s_Discovered[i] = in.discovered[i];
+	s_PlayTime = (in.playTime >= 0.0f && in.playTime < 3600.0f * 9999.0f) ? in.playTime : 0.0f;
 }

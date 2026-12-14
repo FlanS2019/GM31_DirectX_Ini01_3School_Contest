@@ -7,6 +7,8 @@
 // 今回は1回のプレイの中だけで持つ(セーブ・ロードは次の段階で追加する)。
 #pragma once
 
+#include "main.h"
+
 class Progress
 {
 public:
@@ -15,6 +17,8 @@ public:
 	{
 		Sword = 0,   // 剣: 攻撃速度と威力のバランスが良い(初期武器)
 		Greatsword,  // 大剣: 遅いが高威力、体勢を崩しやすい
+		KnightSword, // 騎士の長剣: 剣の上位(神殿へ向かう頃に入荷)
+		BlackCleaver,// 黒鉄の大剣: 大剣の上位(封印の間へ向かう頃に入荷)
 		WeaponCount
 	};
 	struct WeaponInfo
@@ -31,6 +35,29 @@ public:
 		float bladeThickness;
 		float gripLength;
 		const char* speedText;
+		int unlockStory;     // 店に並ぶ物語の段階(Story)
+		bool heavy;          // 大剣の仲間(見た目・今後の必殺技の演出の分け方に使う)
+	};
+
+	// ---- 防具(追加改修・最終強化指示書 5章) ----
+	enum Armor
+	{
+		TravelerClothes = 0, // 旅人の服(初期)
+		LeatherArmor,        // 革の鎧
+		ChainMail,           // 鋼の鎖帷子
+		KnightPlate,         // 騎士の鎧
+		ArmorCount
+	};
+	struct ArmorInfo
+	{
+		const char* name;
+		const char* desc;
+		int price;
+		int defense;         // 画面に出す防御力
+		float damageCut;     // 受けるダメージを減らす割合(0.2 = 20%減)
+		int unlockStory;
+		// 見た目(ブロックの色)
+		XMFLOAT4 torso, sleeve, trim, legs, boots;
 	};
 
 	// ---- 道具 ----
@@ -48,6 +75,24 @@ public:
 		float healRatio;
 	};
 
+	// ---- 必殺技(R キー)。剣術師範から習い、1つを選んで使う(追加改修・最終強化指示書 6章) ----
+	enum Special
+	{
+		SpecialBasic = 0,    // 黒鉄の連斬: 今までの必殺技(初期)
+		SpecialPlus,         // 黒鉄の連斬・極: 今までの技の強化版(追い打ちの斬撃と衝撃波が加わる)
+		SpecialRuinBreak,    // ルイン・ブレイク: 剣のエネルギー体で囲んで貫き、最後に一閃
+		SpecialCannon,       // 星墜の砲撃: 頭上の空に巨大な砲台を呼び、標的へ光線を撃ち下ろす
+		SpecialCount
+	};
+	struct SpecialInfo
+	{
+		const char* name;
+		const char* desc;
+		int price;
+		int unlockStory;
+		int power;           // 画面に出す威力の目安(1～5)
+	};
+
 	// ---- 物語の段階(町長との会話・ステージクリアで進む) ----
 	enum Story
 	{
@@ -63,15 +108,44 @@ private:
 	static int s_Items[ItemCount];
 	static bool s_Owned[WeaponCount];
 	static int s_Equipped;
+	static bool s_ArmorOwned[ArmorCount];
+	static bool s_SpecialOwned[SpecialCount];
+	static int s_SpecialSelected;
+	static int s_ArmorEquipped;
 	static int s_Story;
 	static bool s_MayorHeard[Ending + 1];  // その段階の町長の話を聞いたか(報酬の二重受け取り防止にも使う)
 	static bool s_Looted[64];              // 開けた宝箱・調べた棚(番号は loot.cpp の表)
 	static bool s_Discovered[8];           // 訪れた場所(初めて来た時だけ名前を大きく出す)
 	static int s_LastGain;                 // 直前に増えたルーン(画面の「+N」用)
+	static float s_PlayTime;               // 遊んだ時間(秒。セーブに残す)
 	static float s_GainTimer;
 
 public:
 	static void NewGame();
+
+	// ---- セーブ・ロード(save.cpp)。中身は数と配列だけ(形を変えたら save.cpp の版番号を上げる) ----
+	struct Snapshot
+	{
+		int runes;
+		int items[8];
+		bool owned[16];
+		int equipped;
+		bool armorOwned[16];
+		int armorEquipped;
+		bool specialOwned[16];
+		int specialSelected;
+		int story;
+		bool mayorHeard[8];
+		bool looted[64];
+		bool discovered[8];
+		float playTime;
+	};
+	static void Export(Snapshot& out);
+	static void Import(const Snapshot& in);   // 範囲外の値は直して取り込む(壊れたデータで落ちないように)
+	static float GetPlayTime() { return s_PlayTime; }
+	static void AddPlayTime(float dt) { s_PlayTime += dt; }
+	// デバッグ: 物語の段階を直接決める(ステージ選択用)
+	static void DebugSetStory(int story) { s_Story = (story < Prologue) ? Prologue : (story > Ending ? Ending : story); }
 
 	// ルーン
 	static int GetRunes() { return s_Runes; }
@@ -96,6 +170,23 @@ public:
 	static void Equip(int weapon) { if (IsOwned(weapon)) s_Equipped = weapon; }
 	static const WeaponInfo& GetWeaponInfo(int weapon);
 	static const WeaponInfo& GetEquippedInfo() { return GetWeaponInfo(s_Equipped); }
+
+	// 防具
+	static bool IsArmorOwned(int armor) { return armor >= 0 && armor < ArmorCount && s_ArmorOwned[armor]; }
+	static void GiveArmor(int armor) { if (armor >= 0 && armor < ArmorCount) s_ArmorOwned[armor] = true; }
+	static int GetArmorEquipped() { return s_ArmorEquipped; }
+	static void EquipArmor(int armor) { if (IsArmorOwned(armor)) s_ArmorEquipped = armor; }
+	static const ArmorInfo& GetArmorInfo(int armor);
+	static const ArmorInfo& GetEquippedArmorInfo() { return GetArmorInfo(s_ArmorEquipped); }
+	// 受けるダメージに掛ける倍率(防具で減る)
+	static float GetDamageTakenMul() { return 1.0f - GetEquippedArmorInfo().damageCut; }
+
+	// 必殺技
+	static bool IsSpecialOwned(int sp) { return sp >= 0 && sp < SpecialCount && s_SpecialOwned[sp]; }
+	static void GiveSpecial(int sp) { if (sp >= 0 && sp < SpecialCount) s_SpecialOwned[sp] = true; }
+	static int GetSelectedSpecial() { return s_SpecialSelected; }
+	static void SelectSpecial(int sp) { if (IsSpecialOwned(sp)) s_SpecialSelected = sp; }
+	static const SpecialInfo& GetSpecialInfo(int sp);
 
 	// 物語
 	static int GetStory() { return s_Story; }

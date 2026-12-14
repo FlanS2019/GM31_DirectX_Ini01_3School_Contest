@@ -22,6 +22,8 @@ public:
 		Mayor,       // 町長(メインクエスト)
 		WeaponShop,  // 武器屋
 		ItemShop,    // 道具屋
+		ArmorShop,   // 防具屋
+		SkillMaster, // 剣術師範(必殺技を習う・選ぶ)
 		Guard,       // 門番(出発)
 		Villager,    // 町の人(一言)
 	};

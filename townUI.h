@@ -22,6 +22,7 @@ public:
 		Talk,     // 会話中
 		Shop,     // 店
 		Depart,   // 出発の確認
+		DebugStage, // デバッグ: ステージを選んでボス戦へ(F10)
 	};
 
 	// 会話が終わった後にすること
@@ -61,7 +62,7 @@ private:
 	After m_After = After::None;
 
 	// 店
-	int m_ShopType = 0;          // 0=武器屋 / 1=道具屋
+	int m_ShopType = 0;          // 0=武器屋 / 1=道具屋 / 2=防具屋
 	int m_ShopSel = 0;
 	int m_Confirm = 0;           // 0=なし / 1=買う? / 2=装備する? / 3=買った後に装備する?
 	int m_ConfirmSel = 0;
@@ -71,6 +72,7 @@ private:
 
 	// 出発の確認
 	int m_DepartSel = 1;
+	int m_DebugSel = 0;
 	bool m_DepartFromGate = false;   // 森の奥の封印の門から(false = 町の門番の近道)
 
 	// 画面中央の通知
@@ -100,9 +102,25 @@ private:
 	void UpdateTalk();
 	void UpdateShop();
 	void UpdateDepart();
+	void UpdateDebugStage();
 	void StartTalk(const TownMap::Npc& npc);
 	void BeginLines(const Line* lines, int count, After after);
 	void FinishTalk();
+	// 武器屋(0)・防具屋(2)の品物を同じ形で扱う(道具屋は 1)
+	struct Gear
+	{
+		const char* name;
+		const char* desc;
+		int price;
+		int unlockStory;
+		bool owned;
+		bool equipped;
+	};
+	bool IsGearShop() const { return m_ShopType != 1; }
+	Gear GetGear(int row) const;
+	void GiveGear(int row);
+	void EquipGear(int row);
+	void DrawGearStats(float sy, float a) const;
 	void OpenShop(int type);
 	int ShopRowCount() const;
 	bool ShopRowLocked(int row) const;
@@ -117,6 +135,7 @@ private:
 	void DrawTalk();
 	void DrawShop();
 	void DrawDepart();
+	void DrawDebugStage();
 
 public:
 	void Init() override;

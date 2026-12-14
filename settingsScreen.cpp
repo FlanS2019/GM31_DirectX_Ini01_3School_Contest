@@ -102,7 +102,8 @@ namespace
 			break;
 		case Row_FpsCap:
 		{
-			// STEP: 「無制限」はデバッグビルドのみ(GameSettings::GetMaxFpsCap()
+			// STEP: 「
+			// 」はデバッグビルドのみ(GameSettings::GetMaxFpsCap()
 			// 参照)。製品版では30/60の2択で折り返す。
 			int maxFpsCap = GameSettings::GetMaxFpsCap();
 			int v = GameSettings::GetFpsCap() + direction;
@@ -148,7 +149,7 @@ namespace
 			sprintf_s(outBuf, bufSize, "%s", GameSettings::GetVSync() ? "ON" : "OFF");
 			break;
 		case Row_FpsCap:
-			sprintf_s(outBuf, bufSize, "%s", kFpsCapLabels[GameSettings::GetFpsCap()]);
+			sprintf_s(outBuf, bufSize, "%s", kFpsCapLabels[GameSettings::GetFpsCap()]);//FPS Capの表示は30/60/無制限の3択。製品版では無制限は選べないが、デバッグビルドでは選べる。
 			break;
 		case Row_ShowFps:
 			sprintf_s(outBuf, bufSize, "%s", GameSettings::GetShowFps() ? "ON" : "OFF");

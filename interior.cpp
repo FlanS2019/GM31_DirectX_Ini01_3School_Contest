@@ -17,6 +17,7 @@
 #include "fieldMap.h"
 #include "townUI.h"
 #include "world.h"
+#include "areaSound.h"
 
 int Interior::s_House = 0;
 
@@ -53,6 +54,8 @@ void Interior::Init()
 	Manager::AddGameObject<BattleSound>();
 	Manager::AddGameObject<MenuSound>();
 	Manager::AddGameObject<TownUI>();
+	// 家の中の曲「C4」。外へ出るとこのシーンごと消えて、外の場所の曲に戻る
+	Manager::AddGameObject<AreaSound>()->Setup("C4", 0.6f, nullptr, 0.0f);
 	Manager::AddGameObject<SettingsScreen>();
 	Manager::AddGameObject<PauseMenu>();
 

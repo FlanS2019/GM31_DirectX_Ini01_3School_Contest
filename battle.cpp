@@ -265,6 +265,7 @@ void Battle::Update()
 	GameTime::Update();
 
 	const float realDt = GameTime::RealDt();
+	Progress::AddPlayTime(realDt);
 	s_PhaseTime += realDt;
 
 	switch (s_Phase)

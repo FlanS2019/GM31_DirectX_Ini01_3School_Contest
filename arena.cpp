@@ -21,6 +21,7 @@ bool Arena::s_Town = false;
 int Arena::s_Theme = Arena::ThemeSeal;
 float Arena::s_SpaceFade = 0.0f;
 float Arena::s_PlayRadius = Arena::kPlayRadius;
+float Arena::s_Size = 1.0f;
 
 namespace
 {
@@ -49,7 +50,7 @@ namespace
 	XMFLOAT3 PillarPosition(int i)
 	{
 		float a = (float)i / (float)Arena::kPillarCount * XM_2PI + 0.18f;
-		return XMFLOAT3(sinf(a) * Arena::kPillarRadius, 0.0f, cosf(a) * Arena::kPillarRadius);
+		return XMFLOAT3(sinf(a) * (Arena::kPillarRadius * Arena::GetSize()), 0.0f, cosf(a) * (Arena::kPillarRadius * Arena::GetSize()));
 	}
 
 	bool PillarHasTorch(int i)
@@ -120,9 +121,11 @@ void Arena::Init()
 	BlockMesh::Init();
 	m_Layer = 0; // ‰F’ˆ‚Ì”wŒi‚ğˆê”Ô‰œ‚É•`‚­‚½‚ßA‘¼‚Ì3D•¨‘Ì‚æ‚èæ‚É•`‚­
 
+	// ••ˆó‚ÌŠÔ(ƒ‰ƒXƒ{ƒXí)‚ÍL‚¢“¬‹Zê‚É‚·‚é(’Ç‰Á‰üCEÅI‹­‰»w¦‘ 7Í)B°E‰E’ŒE•‚“‡E“®‚¯‚é”ÍˆÍ‚ª‚Ü‚Æ‚ß‚ÄL‚ª‚é
+	s_Size = (s_Theme == ThemeSeal) ? 1.5f : 1.0f;
 	s_Space = false;
 	s_SpaceFade = 0.0f;
-	s_PlayRadius = kPlayRadius;
+	s_PlayRadius = (Arena::kPlayRadius * Arena::GetSize());
 	m_TransitionTime = -1.0f;
 	m_Switched = false;
 
@@ -145,7 +148,7 @@ void Arena::Uninit()
 	m_Asteroids.clear();
 	s_Space = false;
 	s_SpaceFade = 0.0f;
-	s_PlayRadius = kPlayRadius;
+	s_PlayRadius = (Arena::kPlayRadius * Arena::GetSize());
 	BlockMesh::Uninit();
 	GameObject::Uninit();
 }
@@ -155,18 +158,18 @@ void Arena::Uninit()
 // ---------------------------------------------------------------------------
 void Arena::BuildFloor()
 {
-	int n = (int)(kFloorRadius / kTileSize) + 1;
+	int n = (int)((kFloorRadius * Arena::GetSize()) / (kTileSize * Arena::GetSize())) + 1;
 	for (int z = -n; z <= n; z++)
 	{
 		for (int x = -n; x <= n; x++)
 		{
-			float cx = x * kTileSize;
-			float cz = z * kTileSize;
+			float cx = x * (kTileSize * Arena::GetSize());
+			float cz = z * (kTileSize * Arena::GetSize());
 			float dist = sqrtf(cx * cx + cz * cz);
-			if (dist > kFloorRadius) continue;
+			if (dist > (kFloorRadius * Arena::GetSize())) continue;
 
 			float h = Hash01(x, z);
-			bool inner = dist < kPlayRadius;
+			bool inner = dist < (Arena::kPlayRadius * Arena::GetSize());
 
 			// ’†‰›‚Í–¾‚é‚ß‚ÌÎôAŠO‚ÍˆÃ‚ßBs¼–Í—l+‚Î‚ç‚Â‚«‚Å’P’²‚É‚µ‚È‚¢
 			float base = inner ? 0.42f : 0.27f;
@@ -177,18 +180,18 @@ void Arena::BuildFloor()
 
 			Tile t;
 			t.center = XMFLOAT3(cx, -height * 0.5f + h * 0.02f, cz);
-			t.size = XMFLOAT3(kTileSize - 0.06f, height, kTileSize - 0.06f);
+			t.size = XMFLOAT3((kTileSize * Arena::GetSize()) - 0.06f, height, (kTileSize * Arena::GetSize()) - 0.06f);
 			t.color = Tint(XMFLOAT4(base, base * 0.98f, base * 1.04f, 1.0f), s_Theme, true);
 			if (s_Theme == ThemeForge && inner && ((x * 3 + z * 5) & 7) == 0)
 			{
 				// ’b–èê: ‚Æ‚±‚ë‚Ç‚±‚ëÄ‚¯‚½“S”Â
 				t.color = XMFLOAT4(0.30f, 0.17f, 0.10f, 1.0f);
 			}
-			t.island = (dist <= kIslandRadius);
+			t.island = (dist <= (Arena::kIslandRadius * Arena::GetSize()));
 			t.kind = 0;
 			// Îô‚Ìƒ‚ƒfƒ‹(’†‚Í•s‘µ‚¢‚ÈÎAŠO‚ÍlŠp‚¢Î)BŒü‚«‚ğ‚Î‚ç‚µ‚ÄŒJ‚è•Ô‚µ‚ğ–Ú—§‚½‚È‚­‚·‚é
 			t.mesh = PropModel::Get(inner ? "mv_floor_unevenbrick" : "mv_floor_brick");
-			t.size.x = t.size.z = kTileSize + 0.01f; // ƒ‚ƒfƒ‹‚ÌÎô‚ÍŒ„ŠÔ‚È‚­•~‚«‹l‚ß‚é
+			t.size.x = t.size.z = (kTileSize * Arena::GetSize()) + 0.01f; // ƒ‚ƒfƒ‹‚ÌÎô‚ÍŒ„ŠÔ‚È‚­•~‚«‹l‚ß‚é
 			t.yaw = (float)((int)(h * 4.0f) % 4) * XM_PIDIV2;
 			t.color = ModelTint(t.color, 2.1f);
 			m_Tiles.push_back(t);
@@ -231,8 +234,8 @@ void Arena::BuildRim()
 		float a = (float)i / (float)count * XM_2PI;
 		float h = Hash01(i, 7);
 		Tile t;
-		t.center = XMFLOAT3(sinf(a) * kRimRadius, 0.25f + h * 0.1f, cosf(a) * kRimRadius);
-		t.size = XMFLOAT3(1.5f, 0.5f + h * 0.2f, 1.5f);
+		t.center = XMFLOAT3(sinf(a) * (Arena::kRimRadius * Arena::GetSize()), 0.25f + h * 0.1f, cosf(a) * (Arena::kRimRadius * Arena::GetSize()));
+		t.size = XMFLOAT3(1.5f * Arena::GetSize(), 0.5f + h * 0.2f, 1.5f * Arena::GetSize()); // L‚¢“¬‹Zê‚Å‚à‰‚ª‚Æ‚¬‚ê‚È‚¢‚æ‚¤‚É
 		float c = 0.30f + h * 0.08f;
 		t.color = Tint(XMFLOAT4(c, c, c * 1.05f, 1.0f), s_Theme, false);
 		t.island = false;
@@ -406,7 +409,7 @@ void Arena::BuildSpace()
 	const float cell = 3.4f;
 	for (int layer = 0; layer < 6; layer++)
 	{
-		float radius = kIslandRadius * (1.0f - 0.15f * (float)(layer + 1)) + 1.0f;
+		float radius = (Arena::kIslandRadius * Arena::GetSize()) * (1.0f - 0.15f * (float)(layer + 1)) + 1.0f;
 		float inner = radius - 5.2f;
 		float height = 1.7f;
 		float y = -0.25f - height * 0.5f - (float)layer * 1.55f;
@@ -559,7 +562,7 @@ void Arena::SwitchToSpace()
 		for (int i = 0; i < 12; i++)
 		{
 			float a = (float)i / 12.0f * XM_2PI;
-			effects->SpawnDust(Vector3(sinf(a) * kIslandRadius, 0.0f, cosf(a) * kIslandRadius), 3, 1.2f);
+			effects->SpawnDust(Vector3(sinf(a) * (Arena::kIslandRadius * Arena::GetSize()), 0.0f, cosf(a) * (Arena::kIslandRadius * Arena::GetSize())), 3, 1.2f);
 		}
 	}
 	BattleHud::ShowNotice("‰F’ˆ‚Ö“]ˆÚ", 1.4f);
@@ -581,7 +584,7 @@ void Arena::Update()
 			if (effects && ((int)(m_Time * 60.0f) % 4) == 0)
 			{
 				float a = RandomRange(0.0f, XM_2PI);
-				effects->SpawnDust(Vector3(sinf(a) * kRimRadius, 0.0f, cosf(a) * kRimRadius), 2, 0.8f);
+				effects->SpawnDust(Vector3(sinf(a) * (Arena::kRimRadius * Arena::GetSize()), 0.0f, cosf(a) * (Arena::kRimRadius * Arena::GetSize())), 2, 0.8f);
 			}
 			if (m_TransitionTime >= kSwitchDelay) SwitchToSpace();
 		}
@@ -589,7 +592,7 @@ void Arena::Update()
 		{
 			float t = m_TransitionTime - kSwitchDelay;
 			s_SpaceFade = Saturate(t / kFadeDuration);
-			s_PlayRadius = kPlayRadius + (kSpacePlayRadius - kPlayRadius) * SmoothStep01(t / kRadiusGrow);
+			s_PlayRadius = (Arena::kPlayRadius * Arena::GetSize()) + ((Arena::kSpacePlayRadius * Arena::GetSize()) - (Arena::kPlayRadius * Arena::GetSize())) * SmoothStep01(t / kRadiusGrow);
 		}
 	}
 
@@ -753,7 +756,7 @@ void Arena::DrawIsland()
 
 	// ‰‚ÌŒõ‚ÌŒ‹ŠE(‚±‚±‚©‚çæ‚Ö‚Ío‚ç‚ê‚È‚¢)
 	const int segments = 72;
-	float r = kIslandRadius - 0.35f;
+	float r = (Arena::kIslandRadius * Arena::GetSize()) - 0.35f;
 	for (int i = 0; i < segments; i++)
 	{
 		float a = (float)i / (float)segments * XM_2PI;

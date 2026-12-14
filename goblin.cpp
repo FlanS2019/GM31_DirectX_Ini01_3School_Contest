@@ -804,9 +804,10 @@ void Goblin::Die()
 
 void Goblin::GetHurtCapsule(Vector3& outA, Vector3& outB, float& outRadius) const
 {
-	outA = Vector3(m_Position.x, 0.25f, m_Position.z);
-	outB = Vector3(m_Position.x, 1.05f, m_Position.z);
-	outRadius = kRadius + 0.06f;
+	// ¬‚³‚¢“G‚È‚Ì‚ÅAŒ•‚ª“–‚½‚é”ÍˆÍ‚ğŒ©‚½–Ú‚æ‚è‘å‚«‚ß‚Éæ‚é(“ª‚Ìã‚ğ’Ê‚é‰¡U‚è‚âA×‚¢n‚Å‚à“–‚½‚é‚æ‚¤‚É)
+	outA = Vector3(m_Position.x, 0.05f, m_Position.z);
+	outB = Vector3(m_Position.x, 1.75f, m_Position.z);
+	outRadius = kRadius + 0.40f;
 }
 
 void Goblin::DrawHpBar() const

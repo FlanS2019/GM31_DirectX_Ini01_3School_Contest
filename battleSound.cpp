@@ -113,6 +113,46 @@ void BattleBgm::Init()
 	m_Bgm->Play(true);
 }
 
+void BattleBgm::ChangeTrack(const char* path)
+{
+	BattleBgm* bgm = Manager::GetGameObject<BattleBgm>();
+	if (!bgm || !path || !BattleSound::FileExists(path)) return;
+	bgm->m_NextPath = path;
+	bgm->m_FadeState = 1;
+	bgm->m_FadeTime = 0.0f;
+}
+
+void BattleBgm::Update()
+{
+	if (m_FadeState == 0) return;
+	const float kFadeOut = 1.2f;
+	const float kFadeIn = 1.6f;
+	const float kVolume = 0.8f;
+	m_FadeTime += 1.0f / 60.0f;
+	if (m_FadeState == 1)
+	{
+		float k = 1.0f - m_FadeTime / kFadeOut;
+		if (m_Bgm) SoundManager::SetBaseVolume(m_Bgm, kVolume * (k > 0.0f ? k : 0.0f));
+		if (m_FadeTime < kFadeOut) return;
+		// 前の曲を止めて、次の曲を無音から鳴らす(前の部品は GameObject の Uninit で片付く)
+		if (m_Bgm)
+		{
+			SoundManager::Unregister(m_Bgm);
+			m_Bgm->Stop();
+		}
+		m_Bgm = AddComponent<Audio>();
+		m_Bgm->Load(m_NextPath);
+		SoundManager::RegisterBgm(m_Bgm, 0.0f);
+		m_Bgm->Play(true);
+		m_FadeState = 2;
+		m_FadeTime = 0.0f;
+		return;
+	}
+	float k = m_FadeTime / kFadeIn;
+	if (k >= 1.0f) { k = 1.0f; m_FadeState = 0; }
+	if (m_Bgm) SoundManager::SetBaseVolume(m_Bgm, kVolume * k);
+}
+
 void BattleBgm::Uninit()
 {
 	if (m_Bgm)

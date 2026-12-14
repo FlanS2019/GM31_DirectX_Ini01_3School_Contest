@@ -53,6 +53,7 @@ public:
 		StepSlash,  // 回り込み斬り: 横へ素早く踏み込んでから薙ぎ払う
 		JumpSlam,   // 跳躍叩きつけ: 跳び上がってプレイヤーの近くへ叩きつける(着地点に予告リング)
 		Summon,     // 召喚(フェーズ2): 剣を掲げて虚無の兵を呼び出す
+		Judgment,   // 黒鉄の断罪(最終フェーズ・ラスボス専用の必殺技): 宙に浮き、黒い剣を次々とプレイヤーへ落とし、最後に叩きつけて衝撃波
 		Count
 	};
 
@@ -155,6 +156,16 @@ private:
 	float m_RegenFxTimer = 0.0f;
 	bool m_ShiftSummonDone = false;
 
+	// 最終フェーズ(HP25%以下・ラスボスだけ): 黒鉄の断罪を使い、攻撃がさらに速くなる。曲も変わる
+	static const int kJudgeStrikes = 6;
+	bool m_Phase3 = false;
+	float m_JudgeCooldown = 0.0f;
+	int m_JudgeHitBase = 0;
+	Vector3 m_JudgeTarget[kJudgeStrikes];
+	bool m_JudgeMarked[kJudgeStrikes] = {};
+	bool m_JudgeDone[kJudgeStrikes] = {};
+	bool m_JudgeSlamDone = false;
+
 	static int s_NextHitId;
 
 	void ChangeState(State state);
@@ -172,6 +183,9 @@ private:
 	void UpdateRings();
 	void SummonMinions(int count);
 	void UpdateRegen(float dt);
+	void EnterPhase3();
+	void UpdateJudgment(float t);
+	void DrawJudgment() const;
 	float DistanceToPlayer() const;
 	BlockPose BuildPose() const;
 	BlockPose BuildAttackPose() const;
@@ -228,6 +242,7 @@ public:
 	bool IsAttacking() const { return m_State == State::Attack; }
 	State GetState() const { return m_State; }
 	bool IsPhase2() const { return m_Phase2; }
+	bool IsPhase3() const { return m_Phase3; }
 	bool IsPhaseShifting() const { return m_State == State::PhaseShift; }
 	void SetFrozen(bool frozen) { m_Frozen = frozen; }
 	// 外から押す(プレイヤーの緊急回避の衝撃波)。攻撃は止めない

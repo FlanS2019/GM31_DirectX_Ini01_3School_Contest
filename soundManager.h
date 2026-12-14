@@ -29,6 +29,8 @@ public:
 	static void RegisterSe(Audio* audio, float baseVolume = 1.0f);
 
 	static void Unregister(Audio* audio);
+	// 登録済みの音の基本音量を変える(フェードイン用。設定の音量は掛けたまま)
+	static void SetBaseVolume(Audio* audio, float baseVolume);
 	static void ApplyVolumes();
 
 	static void SetPauseAttenuation(float attenuation);

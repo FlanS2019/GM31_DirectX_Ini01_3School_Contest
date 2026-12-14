@@ -9,6 +9,7 @@
 #pragma once
 
 #include "gameObject.h"
+#include "save.h"
 
 class TitleMenu : public GameObject
 {
@@ -17,6 +18,9 @@ public:
 	{
 		Root,
 		ConfirmQuit,
+		Slots,        // はじめる: 3つのスロットから選ぶ
+		SlotAction,   // データのあるスロット: 続きから / 最初から / 削除 / 戻る
+		SlotConfirm,  // 最初から(上書き)・削除の確認(いいえ / はい)
 	};
 
 private:
@@ -35,6 +39,21 @@ private:
 
 	static bool s_IntroPlayed;  // ロゴ演出は起動して最初の1回だけフルで見せる
 
+	// セーブスロット(追加改修・最終強化指示書 10章)
+	int m_Slot = 0;                         // 操作しているスロット
+	int m_ConfirmKind = 0;                  // 0 = 最初から(上書き) / 1 = 削除
+	SaveSystem::SlotInfo m_Info[SaveSystem::kSlotCount];
+	const char* m_SlotMessage = nullptr;
+	float m_SlotMessageTimer = 0.0f;
+	int m_SlotMouseX = -1;
+	int m_SlotMouseY = -1;
+	void RefreshSlots();
+	int SlotRowCount() const;
+	bool HitSlotRow(int mx, int my, int row) const;
+	const char* SlotActionLabel(int row) const;
+	void UpdateSlots();
+	void DrawSlots(float alpha);
+
 	// 放置すると、オープニングを流してからタイトルの最初(ロゴ演出)へ戻る(タイトル画面のループ)
 	float m_IdleTimer = 0.0f;
 	int m_LastMouseX = -1;
@@ -44,7 +63,7 @@ private:
 
 	void PlayMoveSound();
 	void PlayConfirmSound();
-	void StartGame();
+	void StartGame(bool loaded);
 	void SkipIntro();
 
 	void DrawBackdrop(float alpha);

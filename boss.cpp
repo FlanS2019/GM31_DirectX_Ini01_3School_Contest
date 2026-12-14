@@ -74,7 +74,20 @@ namespace
 	const float kRegenBase = 7.0f;       // 1秒あたりの回復量
 	const float kRegenPerMinion = 6.0f;  // 雑魚1体ごとに増える回復量
 
-	float RingMaxRadius() { return Arena::IsSpace() ? 16.5f : kRingMaxRadius; }
+	float RingMaxRadius() { return (Arena::IsSpace() ? 16.5f : kRingMaxRadius) * Arena::GetSize(); }
+
+	// 黒鉄の断罪(最終フェーズのラスボス専用の必殺技)。時間は攻撃開始から(攻撃速度で縮む)
+	const float kJudgeRise = 1.0f;       // 宙へ浮き上がるまで
+	const float kJudgeHover = 6.5f;      // 浮いている高さ
+	const float kJudgeFirst = 1.75f;     // 1本目の黒い剣が落ちる
+	const float kJudgeGap = 0.62f;       // 次の剣までの間
+	const float kJudgeWarn = 0.95f;      // 落ちる場所に予告の円が出てから落ちるまで
+	const float kJudgeRadius = 2.5f;     // 1本の剣の衝撃の範囲
+	const float kJudgeFall = 5.70f;      // 降下を始める
+	const float kJudgeSlam = 6.05f;      // 着地して叩きつける(衝撃波を3回)
+	const float kJudgeCooldown = 17.0f;  // 次に使うまで
+	const float kPhase3Speed = 1.12f;    // 最終フェーズの攻撃速度・移動の倍率
+	float JudgeStrikeTime(int k) { return kJudgeFirst + kJudgeGap * (float)k; }
 
 	// ---- 攻撃データ(仕様書14.2) ----
 	struct BossWindow
@@ -118,6 +131,8 @@ namespace
 		{ 2.60f, 0.50f, 1, { { 1.26f, 1.40f, 120.0f, 10.0f, true } }, 0.30f, kJumpLand, 0.0f },
 		// Summon(フェーズ2): 剣を掲げて虚無の兵を呼び出す
 		{ 1.90f, 1.90f, 0, { { 0, 0, 0, 0, false } }, -1.0f, -1.0f, 0.0f },
+		// Judgment(最終フェーズ): 黒鉄の断罪。宙に浮いて黒い剣を6本落とし、降りて叩きつける
+		{ 7.10f, 0.90f, 0, { { 0, 0, 0, 0, false } }, 0.45f, -1.0f, 0.0f },
 	};
 
 	// ---- 個体ごとの強さ・技(DREADBLADE ゲーム展開案 3章) ----
@@ -141,7 +156,7 @@ namespace
 	const BossProfile kProfiles[3] =
 	{
 		// 黒鉄の騎士(ラスボス)
-		{ "黒鉄の騎士", "黒鉄の騎士 -狂化-", 3400.0f, 1.75f, 1.3f, 1.0f, 1.0f, 1.0f, 130.0f, true,
+		{ "黒鉄の騎士", "黒鉄の騎士 -狂化-", 4600.0f, 1.75f, 1.3f, 1.0f, 1.0f, 1.0f, 130.0f, true,
 		  0.26f, 0.28f, 0.22f, 0.24f, 0.0f, true },
 		// 守門兵: 大振りで分かりやすい。攻撃後の硬直が長い
 		{ "守門兵", "守門兵", 1700.0f, 1.95f, 1.0f, 0.85f, 0.8f, 1.8f, 110.0f, false,
@@ -704,7 +719,7 @@ void Boss::Update()
 		float glow = (firstStart > 0.0f) ? SmoothStep01(m_AttackTime / firstStart) : 0.0f;
 		if (m_AttackKind == AttackKind::Summon) glow = 0.6f + 0.4f * sinf(m_Time * 12.0f);
 		if (m_AttackKind == AttackKind::Overhead || m_AttackKind == AttackKind::Charge || m_AttackKind == AttackKind::Wide
-			|| m_AttackKind == AttackKind::JumpSlam) glow *= 1.6f;
+			|| m_AttackKind == AttackKind::JumpSlam || m_AttackKind == AttackKind::Judgment) glow *= 1.6f;
 		style.bladeEdgeEmission = XMFLOAT3(style.bladeEdgeEmission.x + 0.8f * glow, style.bladeEdgeEmission.y + 0.10f * glow, style.bladeEdgeEmission.z + 0.04f * glow);
 		style.eyeEmission = XMFLOAT3(style.eyeEmission.x + 0.6f * glow, style.eyeEmission.y + 0.1f * glow, style.eyeEmission.z);
 	}
@@ -795,6 +810,7 @@ void Boss::UpdateAI(float dt)
 
 	float moveScale = MoveSpeedScale();
 	if (m_Phase2 && m_SummonCooldown > 0.0f && canAttack) m_SummonCooldown -= dt;
+	if (m_Phase3 && m_JudgeCooldown > 0.0f && canAttack) m_JudgeCooldown -= dt;
 
 	if (m_ActionCooldown > 0.0f || !canAttack)
 	{
@@ -824,6 +840,12 @@ void Boss::UpdateAI(float dt)
 	{
 		// 倒れている相手には追い打ちしない(理不尽な連続被弾を防ぐ)
 		m_ActionCooldown = 0.4f;
+	}
+	else if (m_Phase3 && m_JudgeCooldown <= 0.0f)
+	{
+		// 最終フェーズ: 黒鉄の断罪
+		StartAttack(AttackKind::Judgment);
+		return;
 	}
 	else if (m_Phase2 && m_SummonCooldown <= 0.0f && Minion::CountAlive() < 2)
 	{
@@ -933,6 +955,21 @@ void Boss::StartAttack(AttackKind kind)
 	{
 		BattleSound::PlayGlobal(BattleSe::Roar, 1.25f, 0.7f);
 	}
+	if (kind == AttackKind::Judgment)
+	{
+		for (int i = 0; i < kJudgeStrikes; i++)
+		{
+			m_JudgeMarked[i] = false;
+			m_JudgeDone[i] = false;
+		}
+		m_JudgeSlamDone = false;
+		m_JudgeHitBase = s_NextHitId;
+		s_NextHitId += kJudgeStrikes;
+		m_JudgeCooldown = kJudgeCooldown;
+		BattleSound::PlayGlobal(BattleSe::Roar, 0.85f, 1.0f);
+		Camera* camera = Manager::GetGameObject<Camera>();
+		if (camera) camera->AddShake(0.25f, 0.6f);
+	}
 }
 
 void Boss::UpdateAttack(float dt)
@@ -958,7 +995,8 @@ void Boss::UpdateAttack(float dt)
 			m_ChargeStart = m_Position;
 			float dist = DistanceToPlayer();
 			m_ChargeDistance = dist + 3.0f;
-			if (m_ChargeDistance > 14.0f) m_ChargeDistance = 14.0f;
+			float maxCharge = 14.0f * Arena::GetSize();
+			if (m_ChargeDistance > maxCharge) m_ChargeDistance = maxCharge;
 			BattleSound::PlayGlobal(BattleSe::BossSwing, 0.55f, 1.2f);
 			Camera* camera = Manager::GetGameObject<Camera>();
 			if (camera) camera->AddShake(0.12f, 0.2f);
@@ -1028,6 +1066,12 @@ void Boss::UpdateAttack(float dt)
 				effects->SpawnDust(m_Position, 1, 0.4f);
 			}
 		}
+	}
+
+	// 黒鉄の断罪: 宙に浮いて黒い剣を落とし、最後に叩きつける
+	if (m_AttackKind == AttackKind::Judgment)
+	{
+		UpdateJudgment(t);
 	}
 
 	// 跳躍叩きつけ: 跳び上がって、プレイヤーがいた場所の手前へ着地する
@@ -1401,6 +1445,14 @@ BlockPose Boss::BuildAttackPose() const
 	case AttackKind::StepSlash: return StepSlashPose(t);
 	case AttackKind::JumpSlam: return JumpPose(t);
 	case AttackKind::Summon:   return SummonPose(t);
+	case AttackKind::Judgment:
+	{
+		// 剣を掲げて吠える → 宙で掲げたまま → 降りながら振り下ろす → 構え直す
+		if (t < kJudgeRise) return BlockPose::Lerp(StancePose(), RoarPose(), SmoothStep01(t / 0.5f));
+		if (t < kJudgeFall) return BlockPose::Lerp(RoarPose(), WideRaise(), SmoothStep01((t - kJudgeRise) / 0.6f));
+		if (t < kJudgeSlam) return BlockPose::Lerp(WideRaise(), WideSlam(), SmoothStep01((t - kJudgeFall) / (kJudgeSlam - kJudgeFall)));
+		return BlockPose::Lerp(WideSlam(), StancePose(), SmoothStep01((t - kJudgeSlam - 0.3f) / 0.7f));
+	}
 	case AttackKind::Charge:
 	{
 		if (t < kChargeWindup)
@@ -1570,6 +1622,11 @@ bool Boss::TakeHit(const HitInfo& hit)
 		StartPhaseShift();
 		return true;
 	}
+	// HPが4分の1を切ったら最終フェーズへ(ラスボスだけ)
+	if (m_Phase2 && !m_Phase3 && m_Variant == Variant::Final && m_Hp <= m_MaxHp * 0.25f)
+	{
+		EnterPhase3();
+	}
 
 	if (m_State != State::Break)
 	{
@@ -1652,6 +1709,7 @@ void Boss::Draw()
 	}
 
 	m_Model.Draw(flash);
+	DrawJudgment();
 }
 
 // ---------------------------------------------------------------------------
@@ -1970,25 +2028,163 @@ void Boss::SetVariant(Variant variant)
 const char* Boss::GetName() const
 {
 	const BossProfile& pr = ProfileOf(m_Variant);
+	if (m_Phase3) return "黒鉄の騎士 -終焉-";
 	return m_Phase2 ? pr.rageName : pr.name;
 }
 
 float Boss::AttackSpeed() const
 {
-	return ProfileOf(m_Variant).attackSpeed * (m_Phase2 ? kPhase2Speed : 1.0f);
+	return ProfileOf(m_Variant).attackSpeed * (m_Phase2 ? kPhase2Speed : 1.0f) * (m_Phase3 ? kPhase3Speed : 1.0f);
 }
 
 float Boss::MoveSpeedScale() const
 {
-	return ProfileOf(m_Variant).moveSpeed * (m_Phase2 ? kPhase2MoveSpeed : 1.0f);
+	return ProfileOf(m_Variant).moveSpeed * (m_Phase2 ? kPhase2MoveSpeed : 1.0f) * (m_Phase3 ? kPhase3Speed : 1.0f);
 }
 
 float Boss::CooldownScale() const
 {
-	return ProfileOf(m_Variant).cooldown * (m_Phase2 ? 0.6f : 1.0f);
+	return ProfileOf(m_Variant).cooldown * (m_Phase2 ? 0.6f : 1.0f) * (m_Phase3 ? 0.85f : 1.0f);
 }
 
 float Boss::DamageScale() const
 {
 	return ProfileOf(m_Variant).damageScale;
+}
+
+// ===========================================================================
+// 最終フェーズ・黒鉄の断罪(追加改修・最終強化指示書 7章: ラスボス専用の必殺技)
+// ===========================================================================
+void Boss::EnterPhase3()
+{
+	m_Phase3 = true;
+	m_JudgeCooldown = 0.0f; // 次に行動できる時に、すぐ断罪を使う
+	Subtitle::Show("……見せてやろう。黒鉄の断罪を。", 3.0f, "黒鉄の騎士");
+	BattleSound::PlayGlobal(BattleSe::Roar, 0.75f, 1.2f);
+	Camera* camera = Manager::GetGameObject<Camera>();
+	if (camera) camera->AddShake(0.35f, 0.8f);
+	Light* light = Manager::GetGameObject<Light>();
+	if (light) light->SetBaseMood(0.30f, XMFLOAT3(1.0f, 0.40f, 0.42f));
+	EffectManager* effects = EffectManager::Get();
+	if (effects) effects->SpawnEmbers(FromXM(m_Model.GetChestPosition()), 60, 2.0f, SparkStyle::Damage);
+	// 曲も最後の戦いの曲へ(「終焉の果てに見る夢」= stage3.mp3)
+	BattleBgm::ChangeTrack("audio\\BGM\\stage3.mp3");
+}
+
+void Boss::UpdateJudgment(float t)
+{
+	Player* player = Manager::GetGameObject<Player>();
+	EffectManager* effects = EffectManager::Get();
+	Camera* camera = Manager::GetGameObject<Camera>();
+	float speed = AttackSpeed();
+
+	// 宙へ浮く → 浮いたまま → 降りる
+	if (t < kJudgeRise) m_JumpY = kJudgeHover * SmoothStep01(t / kJudgeRise);
+	else if (t < kJudgeFall) m_JumpY = kJudgeHover + 0.35f * sinf(t * 3.0f);
+	else if (t < kJudgeSlam) m_JumpY = kJudgeHover * (1.0f - SmoothStep01((t - kJudgeFall) / (kJudgeSlam - kJudgeFall)));
+	else m_JumpY = 0.0f;
+
+	// 黒い剣: 予告の円をプレイヤーの足元に出し、少し遅れてそこへ落とす(見てから走れば避けられる)
+	for (int k = 0; k < kJudgeStrikes; k++)
+	{
+		float strike = JudgeStrikeTime(k);
+		if (!m_JudgeMarked[k] && t >= strike - kJudgeWarn)
+		{
+			m_JudgeMarked[k] = true;
+			Vector3 p = player ? player->GetPosition() : m_Position;
+			m_JudgeTarget[k] = Vector3(p.x, 0.0f, p.z);
+			Arena::ClampToArena(m_JudgeTarget[k], 0.5f);
+			if (effects) effects->SpawnTargetMarker(m_JudgeTarget[k], kJudgeRadius, kJudgeWarn / speed, XMFLOAT3(0.9f, 0.12f, 0.10f));
+			BattleSound::PlayGlobal(BattleSe::Guard, 0.45f, 0.35f);
+		}
+		if (m_JudgeMarked[k] && !m_JudgeDone[k] && t >= strike)
+		{
+			m_JudgeDone[k] = true;
+			Vector3 at = m_JudgeTarget[k];
+			if (effects)
+			{
+				effects->SpawnShockwave(at, 4.0f, true);
+				effects->SpawnSparks(at + Vector3(0.0f, 0.2f, 0.0f), Vector3(0.0f, 1.0f, 0.0f), 26, SparkStyle::Damage);
+				effects->SpawnDebris(at, 10, 1.0f);
+				effects->SpawnImpactFlash(at + Vector3(0.0f, 0.6f, 0.0f), 1.4f, true);
+			}
+			if (camera) camera->AddShake(0.28f, 0.25f);
+			BattleSound::PlayGlobal(BattleSe::Impact, RandomRange(0.75f, 0.9f), 1.0f);
+
+			if (player && !player->IsDead())
+			{
+				Vector3 pp = player->GetPosition();
+				float dx = pp.x - at.x, dz = pp.z - at.z;
+				if (dx * dx + dz * dz <= kJudgeRadius * kJudgeRadius)
+				{
+					Vector3 dir(dx, 0.0f, dz);
+					if (dir.length() < 0.001f) dir = Vector3(sinf(m_Yaw), 0.0f, cosf(m_Yaw));
+					dir.normalize();
+					BossHitInfo info;
+					info.damage = 85.0f * DamageScale();
+					info.knockback = 6.0f;
+					info.direction = dir;
+					info.point = Vector3(pp.x, 0.6f, pp.z);
+					info.hitId = m_JudgeHitBase + k;
+					info.heavy = false;
+					player->ReceiveBossAttack(info); // 遠くから落とす剣なので、パリィされてもボスは崩れない
+				}
+			}
+		}
+	}
+
+	// 叩きつけ: 着地点から衝撃波を3回広げる(大技と同じ仕組み)
+	if (!m_JudgeSlamDone && t >= kJudgeSlam)
+	{
+		m_JudgeSlamDone = true;
+		m_RingCenter = m_Position;
+		m_RingHitIdBase = s_NextHitId;
+		s_NextHitId += kRingCount;
+		for (int i = 0; i < kRingCount; i++)
+		{
+			m_RingSpawned[i] = false;
+			m_RingHitDone[i] = false;
+			m_RingSpawnTime[i] = -1.0f;
+		}
+		SpawnRing(0);
+		if (effects)
+		{
+			effects->SpawnShockwave(m_Position, 9.0f, true);
+			effects->SpawnDust(m_Position, 20, 1.6f);
+			effects->SpawnDebris(m_Position, 22, 1.4f);
+		}
+		if (camera) camera->AddShake(0.5f, 0.5f);
+		BattleSound::PlayGlobal(BattleSe::Impact, 0.6f, 1.2f);
+	}
+	if (m_JudgeSlamDone)
+	{
+		for (int i = 1; i < kRingCount; i++)
+		{
+			if (!m_RingSpawned[i] && t >= kJudgeSlam + (kRingTimes[i] - kRingTimes[0])) SpawnRing(i);
+		}
+	}
+}
+
+void Boss::DrawJudgment() const
+{
+	// 落ちてくる黒い剣(刃と鍔)。落ちる直前に空から降り、地面に刺さってしばらく残る
+	if (m_State != State::Attack || m_AttackKind != AttackKind::Judgment) return;
+	float t = m_AttackTime;
+	for (int k = 0; k < kJudgeStrikes; k++)
+	{
+		if (!m_JudgeMarked[k]) continue;
+		float rel = t - JudgeStrikeTime(k);
+		if (rel < -0.35f || rel > 1.1f) continue;
+		float bottom = (rel < 0.0f) ? -rel / 0.35f * 14.0f : -0.6f;   // 刃の先の高さ(刺さると少し埋まる)
+		const float len = 4.6f;
+		Vector3 at = m_JudgeTarget[k];
+		float yaw = (float)k * 1.1f;
+		float glow = (rel < 0.0f) ? 0.8f : 0.8f * (1.0f - rel / 1.1f);
+		BlockMesh::DrawBox(XMFLOAT3(at.x, bottom + len * 0.5f, at.z), XMFLOAT3(0.34f, len, 0.10f), yaw,
+			XMFLOAT4(0.10f, 0.09f, 0.11f, 1.0f), XMFLOAT3(0.55f * glow, 0.06f * glow, 0.02f * glow));
+		BlockMesh::DrawBox(XMFLOAT3(at.x, bottom + len + 0.08f, at.z), XMFLOAT3(1.2f, 0.18f, 0.24f), yaw,
+			XMFLOAT4(0.16f, 0.14f, 0.16f, 1.0f), XMFLOAT3(0.30f * glow, 0.03f * glow, 0.0f));
+		BlockMesh::DrawBox(XMFLOAT3(at.x, bottom + len + 0.65f, at.z), XMFLOAT3(0.16f, 1.0f, 0.16f), yaw,
+			XMFLOAT4(0.25f, 0.06f, 0.05f, 1.0f));
+	}
 }

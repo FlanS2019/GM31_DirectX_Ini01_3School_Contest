@@ -32,6 +32,27 @@ void SoundManager::Unregister(Audio* audio)
 	s_SeEntries.erase(std::remove_if(s_SeEntries.begin(), s_SeEntries.end(), pred), s_SeEntries.end());
 }
 
+void SoundManager::SetBaseVolume(Audio* audio, float baseVolume)
+{
+	if (!audio) return;
+	for (auto& entry : s_BgmEntries)
+	{
+		if (entry.audio == audio)
+		{
+			entry.baseVolume = baseVolume;
+			audio->SetVolume(baseVolume * GameSettings::GetBgmVolume() * s_BgmDuck);
+		}
+	}
+	for (auto& entry : s_SeEntries)
+	{
+		if (entry.audio == audio)
+		{
+			entry.baseVolume = baseVolume;
+			audio->SetVolume(baseVolume * GameSettings::GetSeVolume() * s_PauseAttenuation);
+		}
+	}
+}
+
 void SoundManager::ApplyVolumes()
 {
 	float bgmVolume = GameSettings::GetBgmVolume() * s_BgmDuck; // STEP-fix(ƒzƒ‰[’Ç‰Á)

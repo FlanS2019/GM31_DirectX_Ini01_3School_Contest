@@ -65,6 +65,10 @@ void TownMap::Init()
 	AddBox(8.5f, -2.3f, 9.5f, -1.3f);       // 大鍋
 	AddBox(-8.9f, -6.3f, -8.1f, -5.7f);     // 練習用の人形
 	AddBox(-11.7f, 4.8f, -10.7f, 6.0f);     // 武器立て
+	AddBox(-9.6f, 13.0f, -7.4f, 14.2f);     // 防具屋の売り台
+	AddBox(-10.9f, 13.4f, -10.1f, 14.2f);   // 防具屋の盾立て
+	AddBox(9.9f, 13.6f, 10.7f, 14.4f);      // 剣術師範の稽古用の人形
+	AddBox(6.4f, 14.2f, 7.2f, 15.0f);       // 剣術師範の武器立て
 
 	// 町長の話を聞くまでは南門から出られない(門の通り道をふさぐ。最後に足して、開く時に外す)
 	m_GateClosed = (Progress::GetStory() == Progress::Prologue);
@@ -75,6 +79,8 @@ void TownMap::Init()
 	m_Labels.push_back({ "町長の館", Vector3(0.0f, 9.4f, 12.5f) });
 	m_Labels.push_back({ "武器屋", Vector3(-11.0f, 5.6f, 2.0f) });
 	m_Labels.push_back({ "道具屋", Vector3(11.0f, 5.6f, 2.0f) });
+	m_Labels.push_back({ "防具屋", Vector3(-8.5f, 4.6f, 13.8f) });
+	m_Labels.push_back({ "剣術師範", Vector3(8.5f, 4.6f, 14.0f) });
 	m_Labels.push_back({ "南門", Vector3(0.0f, 6.8f, kSouthZ) });
 
 	BuildNpcs();
@@ -138,6 +144,18 @@ void TownMap::BuildNpcs()
 			XMFLOAT4(0.55f, 0.25f, 0.12f, 1.0f), XMFLOAT4(0.90f, 0.85f, 0.70f, 1.0f));
 		add("道具屋 ミナ", Role::ItemShop, 0, Vector3(11.9f, 0.0f, 2.0f), -XM_PIDIV2, 0.95f, s, Vector3(9.3f, 0.0f, 2.0f), 2.0f, false);
 	}
+	// 防具屋: 鎖帷子の灰色、赤い頭巾のような髪。売り台の奥から南(広場)を向く
+	{
+		BlockStyle s = VillagerStyle(XMFLOAT4(0.50f, 0.52f, 0.56f, 1.0f), XMFLOAT4(0.24f, 0.22f, 0.22f, 1.0f),
+			XMFLOAT4(0.55f, 0.16f, 0.12f, 1.0f), XMFLOAT4(0.75f, 0.60f, 0.25f, 1.0f));
+		add("防具屋 ブレン", Role::ArmorShop, 0, Vector3(-8.5f, 0.0f, 14.9f), XM_PI, 1.05f, s, Vector3(-8.5f, 0.0f, 12.2f), 2.0f, false);
+	}
+	// 剣術師範: 黒い道着、白髪。稽古場(広場の北東)から南を向く
+	{
+		BlockStyle s = VillagerStyle(XMFLOAT4(0.16f, 0.15f, 0.18f, 1.0f), XMFLOAT4(0.14f, 0.13f, 0.15f, 1.0f),
+			XMFLOAT4(0.85f, 0.85f, 0.82f, 1.0f), XMFLOAT4(0.70f, 0.18f, 0.14f, 1.0f));
+		add("剣術師範 ヴァルド", Role::SkillMaster, 0, Vector3(8.5f, 0.0f, 14.6f), XM_PI, 1.0f, s, Vector3(8.5f, 0.0f, 12.4f), 2.0f, true);
+	}
 	// 門番: 鉄の兜と剣
 	{
 		BlockStyle s = VillagerStyle(XMFLOAT4(0.32f, 0.34f, 0.38f, 1.0f), XMFLOAT4(0.22f, 0.22f, 0.26f, 1.0f),
@@ -195,7 +213,7 @@ void TownMap::Update()
 		pose.armR = XMFLOAT3(0.05f, 0.0f, 0.08f);
 		pose.head.y = sinf(m_Time * 0.4f + n.phase) * 0.25f;
 		pose.head.x = sinf(m_Time * 0.6f + n.phase * 2.0f) * 0.05f;
-		if (n.role == Role::Guard)
+		if (n.role == Role::Guard || n.role == Role::SkillMaster)
 		{
 			// 門番: 剣を立てて持つ
 			pose.armR = XMFLOAT3(-0.55f, 0.0f, 0.10f);
@@ -265,6 +283,17 @@ void TownMap::DrawShopGoods()
 	PropModel::Draw("fp_cauldron", XMFLOAT3(9.0f, 0.03f, -1.8f), 0.4f, 1.0f, XMFLOAT4(1.0f, 1.0f, 1.0f, 1.0f), XMFLOAT3(0.05f, 0.12f, 0.03f));
 	PropModel::Draw("fp_farmcrate_apple", XMFLOAT3(8.7f, 0.03f, 5.4f), -0.3f, 1.0f);
 	PropModel::Draw("fp_farmcrate_carrot", XMFLOAT3(8.6f, 0.03f, 4.7f), 0.2f, 1.0f);
+
+	// ---- 防具屋: 売り台、盾と鎧を掛けた台 ----
+	PropModel::Draw("fp_stall_empty", XMFLOAT3(-8.5f, 0.0f, 13.6f), 0.0f, 1.0f);
+	PropModel::Draw("fp_shield_wooden", XMFLOAT3(-9.1f, 0.95f, 13.55f), XM_PI, 0.9f);
+	PropModel::Draw("kk_sword_shield", XMFLOAT3(-7.8f, 0.95f, 13.6f), 0.0f, 0.35f);
+	PropModel::Draw("fp_weaponstand", XMFLOAT3(-10.5f, 0.0f, 13.8f), 0.4f, 0.9f);
+	PropModel::Draw("fp_dummy", XMFLOAT3(-6.6f, 0.0f, 14.3f), -0.4f, 1.0f, XMFLOAT4(0.62f, 0.64f, 0.70f, 1.0f), XMFLOAT3(0.0f, 0.0f, 0.0f));
+
+	// ---- 剣術師範の稽古場: 人形と武器立て ----
+	PropModel::Draw("fp_dummy", XMFLOAT3(10.3f, 0.0f, 14.0f), -0.6f, 1.0f);
+	PropModel::Draw("fp_weaponstand", XMFLOAT3(6.8f, 0.0f, 14.6f), 0.3f, 0.9f);
 
 	// ---- 広場の端: 練習用の人形 ----
 	PropModel::Draw("fp_dummy", XMFLOAT3(-8.5f, 0.0f, -6.0f), 0.4f, 1.0f);

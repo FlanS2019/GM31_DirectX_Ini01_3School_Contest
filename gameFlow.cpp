@@ -77,3 +77,27 @@ const char* GameFlow::CalcRank(const Record& total)
 	if (score >= 40.0f) return "B";
 	return "C";
 }
+
+// セーブ・ロード用
+void GameFlow::Export(Snapshot& out)
+{
+	out = Snapshot{};
+	out.stage = s_Stage;
+	for (int i = 0; i < StageCount && i < 8; i++)
+	{
+		out.introSeen[i] = s_IntroSeen[i];
+		out.bossIntroSeen[i] = s_BossIntroSeen[i];
+	}
+	out.total = s_Total;
+}
+
+void GameFlow::Import(const Snapshot& in)
+{
+	s_Stage = (in.stage < Area1) ? Area1 : (in.stage > Final ? Final : in.stage);
+	for (int i = 0; i < StageCount && i < 8; i++)
+	{
+		s_IntroSeen[i] = in.introSeen[i];
+		s_BossIntroSeen[i] = in.bossIntroSeen[i];
+	}
+	s_Total = in.total;
+}

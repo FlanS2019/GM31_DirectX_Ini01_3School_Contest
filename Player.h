@@ -109,6 +109,10 @@ private:
 	float m_JumpOffset = 0.0f;   // スキルで跳び上がっている高さ(見た目だけ)
 	bool m_InSkill = false;      // このフレームのQ/R入力
 	bool m_InUlt = false;
+	// 必殺技の種類(Progress::Special)。種類ごとの進み具合
+	int m_UltKind = 0;
+	int m_UltStep = 0;          // 追い打ち・貫いた剣の数など
+	Vector3 m_UltAim{ 0, 0, 0 };  // 砲撃・剣の狙う位置(ボスの足元)
 
 	// 緊急回避
 	float m_EscapeCooldown = 0.0f;
@@ -175,6 +179,10 @@ private:
 	bool TrySpecialInputs(const Vector3& moveInput);
 	bool TryStartUltimate();
 	void UpdateUltimate(float dt);
+	void UpdateUltCannon(float t, float prev);
+	void UpdateUltRuin(float t, float prev);
+	void DrawUltFx() const;
+	XMFLOAT3 UltEnergyColor() const;
 	void ApplyUltHit(float damageMul, bool finalBlow, const Vector3& hitPoint);
 	void AddUltGauge(float amount);
 	bool TryEmergencyEscape(const Vector3& moveInput);
@@ -217,6 +225,7 @@ public:
 	bool TryUsePotion();
 	// 装備中の武器の見た目を style に反映する
 	static void ApplyWeaponStyle(BlockStyle& style);
+	static void ApplyArmorStyle(BlockStyle& style);   // 装備中の防具の色
 	void SetTitleIdle(bool idle) { m_TitleIdle = idle; }
 
 	// ---- オープニング用 ----

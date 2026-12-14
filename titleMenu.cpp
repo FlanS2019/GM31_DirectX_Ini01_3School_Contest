@@ -16,6 +16,7 @@
 #include "titleLogo.h"
 #include "town.h"
 #include "progress.h"
+#include "save.h"
 #include <cstdio>
 #include <cstring>
 #include <cmath>
@@ -165,13 +166,16 @@ void TitleMenu::SkipIntro()
 	s_IntroPlayed = true;
 }
 
-void TitleMenu::StartGame()
+void TitleMenu::StartGame(bool loaded)
 {
 	// 仕様書8章: メニューを消し、短い決定演出と暗転を挟んでゲーム本編へ
 	m_Starting = true;
 	m_StartTimer = 0.0f;
-	GameFlow::StartNewGame(); // STAGE1から
-	Progress::NewGame();      // 持ち物・物語も最初から(町のプロローグへ)
+	if (!loaded)
+	{
+		GameFlow::StartNewGame(); // STAGE1から
+		Progress::NewGame();      // 持ち物・物語も最初から(町のプロローグへ)
+	}
 	BattleSound::PlayGlobal(BattleSe::Impact, 0.62f, 1.0f);
 	BattleSound::PlayGlobal(BattleSe::HitHeavy, 0.75f, 0.7f);
 	Camera* camera = Manager::GetGameObject<Camera>();
@@ -301,6 +305,13 @@ void TitleMenu::Update()
 		return;
 	}
 
+	if (m_SlotMessageTimer > 0.0f) m_SlotMessageTimer -= dt;
+	if (m_State == State::Slots || m_State == State::SlotAction || m_State == State::SlotConfirm)
+	{
+		UpdateSlots();
+		return;
+	}
+
 	int itemCount = (m_State == State::Root) ? kRootItemCount : kConfirmItemCount;
 	int rowOffset = (m_State == State::Root) ? 0 : 1;
 
@@ -344,8 +355,13 @@ void TitleMenu::Update()
 		{
 			switch (m_Selected)
 			{
-			case 0: // GAME START
-				StartGame();
+			case 0: // GAME START: セーブスロットを選ぶ
+				PlayConfirmSound();
+				RefreshSlots();
+				m_State = State::Slots;
+				m_Selected = 0;
+				m_SlotMouseX = Input::GetMouseX();
+				m_SlotMouseY = Input::GetMouseY();
 				break;
 			case 1: // SETTINGS
 				PlayConfirmSound();
@@ -436,6 +452,11 @@ void TitleMenu::DrawMenu(float uiAlpha)
 		}
 	};
 
+	if (m_State == State::Slots || m_State == State::SlotAction || m_State == State::SlotConfirm)
+	{
+		DrawSlots(menuFade);
+		return;
+	}
 	if (m_State == State::Root)
 	{
 		for (int i = 0; i < kRootItemCount; i++)
@@ -538,4 +559,233 @@ void TitleMenu::Draw()
 	Hud::DrawFullScreenTint(0.0f, 0.0f, 0.0f, Manager::GetFadeAlpha());
 
 	Hud::End();
+}
+
+// ===========================================================================
+// セーブスロット(はじめる → スロット選択 → 続きから / 最初から / 削除)
+// ===========================================================================
+namespace
+{
+	const float kSlotX = 560.0f;
+	const float kSlotW = 800.0f;
+	const float kSlotTop = 250.0f;
+	const float kSlotRowH = 128.0f;   // スロットの行
+	const float kActionRowH = 72.0f;  // 操作の行
+}
+
+void TitleMenu::RefreshSlots()
+{
+	for (int i = 0; i < SaveSystem::kSlotCount; i++) m_Info[i] = SaveSystem::GetInfo(i);
+}
+
+int TitleMenu::SlotRowCount() const
+{
+	if (m_State == State::Slots) return SaveSystem::kSlotCount + 1;   // スロット + 戻る
+	if (m_State == State::SlotConfirm) return 2;                       // いいえ / はい
+	return m_Info[m_Slot].broken ? 3 : 4;                              // (続きから) / 最初から / 削除 / 戻る
+}
+
+const char* TitleMenu::SlotActionLabel(int row) const
+{
+	if (m_Info[m_Slot].broken) row++;   // 壊れたデータは「続きから」を出さない
+	static const char* const kLabels[4] = { "続きから", "最初から", "削除する", "戻る" };
+	return (row >= 0 && row < 4) ? kLabels[row] : "";
+}
+
+bool TitleMenu::HitSlotRow(int mx, int my, int row) const
+{
+	float top, h;
+	if (m_State == State::Slots)
+	{
+		top = kSlotTop + 70.0f + kSlotRowH * row;
+		h = (row < SaveSystem::kSlotCount) ? kSlotRowH - 12.0f : 60.0f;
+	}
+	else
+	{
+		top = kSlotTop + 190.0f + kActionRowH * row;
+		h = kActionRowH - 10.0f;
+	}
+	return mx >= kSlotX + 30.0f && mx <= kSlotX + kSlotW - 30.0f && my >= top && my <= top + h;
+}
+
+void TitleMenu::UpdateSlots()
+{
+	int count = SlotRowCount();
+	if (m_Selected >= count) m_Selected = count - 1;
+	bool mouseConfirm = false;
+	int mx = Input::GetMouseX(), my = Input::GetMouseY();
+	bool mouseMoved = (abs(mx - m_SlotMouseX) > 2 || abs(my - m_SlotMouseY) > 2);
+	m_SlotMouseX = mx;
+	m_SlotMouseY = my;
+	for (int i = 0; i < count; i++)
+	{
+		if (!HitSlotRow(mx, my, i)) continue;
+		if (m_Selected != i && mouseMoved) { m_Selected = i; PlayMoveSound(); }
+		if (Input::GetMouseLeftTrigger()) { m_Selected = i; mouseConfirm = true; }
+	}
+	if (Input::GetKeyTrigger('W') || Input::GetKeyTrigger(VK_UP)) { m_Selected = (m_Selected + count - 1) % count; PlayMoveSound(); }
+	else if (Input::GetKeyTrigger('S') || Input::GetKeyTrigger(VK_DOWN)) { m_Selected = (m_Selected + 1) % count; PlayMoveSound(); }
+
+	bool back = Input::GetKeyTrigger(VK_ESCAPE) || Input::GetKeyTrigger(VK_BACK);
+	bool confirm = Input::GetKeyTrigger(VK_RETURN) || Input::GetKeyTrigger(VK_SPACE) || mouseConfirm;
+
+	if (m_State == State::Slots)
+	{
+		if (back || (confirm && m_Selected == SaveSystem::kSlotCount))
+		{
+			PlayConfirmSound();
+			m_State = State::Root;
+			m_Selected = 0;
+			return;
+		}
+		if (!confirm) return;
+		PlayConfirmSound();
+		m_Slot = m_Selected;
+		if (!m_Info[m_Slot].exists)
+		{
+			// 空きスロット: ここで新しく始める(町に入った時に最初の記録をする)
+			SaveSystem::SetSlot(m_Slot);
+			StartGame(false);
+			return;
+		}
+		m_State = State::SlotAction;
+		m_Selected = 0;
+		return;
+	}
+
+	if (m_State == State::SlotAction)
+	{
+		if (back) { m_State = State::Slots; m_Selected = m_Slot; return; }
+		if (!confirm) return;
+		PlayConfirmSound();
+		const char* label = SlotActionLabel(m_Selected);
+		if (strcmp(label, "続きから") == 0)
+		{
+			if (SaveSystem::Load(m_Slot)) StartGame(true);
+			else
+			{
+				m_SlotMessage = "データを読み込めませんでした";
+				m_SlotMessageTimer = 2.5f;
+				RefreshSlots();
+				m_State = State::Slots;
+				m_Selected = m_Slot;
+			}
+		}
+		else if (strcmp(label, "最初から") == 0) { m_ConfirmKind = 0; m_State = State::SlotConfirm; m_Selected = 0; }
+		else if (strcmp(label, "削除する") == 0) { m_ConfirmKind = 1; m_State = State::SlotConfirm; m_Selected = 0; }
+		else { m_State = State::Slots; m_Selected = m_Slot; }
+		return;
+	}
+
+	// 確認(いいえ / はい)。誤操作で消えないよう、はじめは「いいえ」
+	if (back || (confirm && m_Selected == 0))
+	{
+		if (confirm) PlayConfirmSound();
+		m_State = State::SlotAction;
+		m_Selected = 0;
+		return;
+	}
+	if (!confirm) return;
+	PlayConfirmSound();
+	if (m_ConfirmKind == 0)
+	{
+		SaveSystem::SetSlot(m_Slot);
+		StartGame(false);   // 町に入った時に、このスロットへ新しく記録する(上書き)
+		return;
+	}
+	bool ok = SaveSystem::Delete(m_Slot);
+	m_SlotMessage = ok ? "データを削除しました" : "削除できませんでした";
+	m_SlotMessageTimer = 2.5f;
+	RefreshSlots();
+	m_State = State::Slots;
+	m_Selected = m_Slot;
+}
+
+void TitleMenu::DrawSlots(float alpha)
+{
+	if (alpha <= 0.0f) return;
+	float a = alpha;
+	Hud::DrawFilledRect(kSlotX, kSlotTop, kSlotW, 640.0f, 0.03f, 0.025f, 0.03f, 0.82f * a);
+	Hud::DrawFilledRect(kSlotX, kSlotTop, kSlotW, 2.0f, 0.55f, 0.20f, 0.12f, 0.9f * a);
+	Hud::DrawFilledRect(kSlotX, kSlotTop + 638.0f, kSlotW, 2.0f, 0.55f, 0.20f, 0.12f, 0.9f * a);
+
+	auto rowBack = [&](float y, float h, bool sel)
+	{
+		if (!sel) return;
+		Hud::DrawFilledRect(kSlotX + 30.0f, y, kSlotW - 60.0f, h, 0.30f, 0.08f, 0.05f, 0.85f * a);
+		Hud::DrawFilledRect(kSlotX + 30.0f, y, 3.0f, h, 0.85f, 0.20f, 0.10f, a);
+	};
+
+	if (m_State == State::Slots)
+	{
+		Hud::DrawTextColor("記録を選ぶ", kSlotX + 40.0f, kSlotTop + 18.0f, 34.0f, 0, 0.96f, 0.90f, 0.80f, a, 2);
+		for (int i = 0; i < SaveSystem::kSlotCount; i++)
+		{
+			const SaveSystem::SlotInfo& info = m_Info[i];
+			float y = kSlotTop + 70.0f + kSlotRowH * i;
+			rowBack(y, kSlotRowH - 12.0f, m_Selected == i);
+			char buf[128];
+			sprintf_s(buf, "記録 %d", i + 1);
+			Hud::DrawTextColor(buf, kSlotX + 56.0f, y + 10.0f, 30.0f, 0, 0.95f, 0.70f, 0.45f, a, 2);
+			if (!info.exists)
+			{
+				Hud::DrawTextColor("データなし（ここから新しく始める）", kSlotX + 220.0f, y + 12.0f, 28.0f, 0, 0.70f, 0.68f, 0.64f, a, 2);
+			}
+			else if (info.broken)
+			{
+				Hud::DrawTextColor("データが壊れています（削除できます）", kSlotX + 220.0f, y + 12.0f, 28.0f, 0, 0.95f, 0.45f, 0.40f, a, 2);
+			}
+			else
+			{
+				Hud::DrawTextColor(SaveSystem::StoryLabel(info.story), kSlotX + 220.0f, y + 10.0f, 30.0f, 0, 0.96f, 0.93f, 0.88f, a, 2);
+				char time[32];
+				SaveSystem::FormatPlayTime(info.playTime, time, sizeof(time));
+				sprintf_s(buf, "%d ルーン　　プレイ時間 %s　　%s", info.runes, time, info.savedAt);
+				Hud::DrawTextColor(buf, kSlotX + 220.0f, y + 58.0f, 22.0f, 0, 0.75f, 0.73f, 0.70f, a, 2);
+			}
+		}
+		float y = kSlotTop + 70.0f + kSlotRowH * SaveSystem::kSlotCount;
+		rowBack(y, 60.0f, m_Selected == SaveSystem::kSlotCount);
+		Hud::DrawTextColor("戻る", kSlotX + 56.0f, y + 10.0f, 30.0f, 0, 0.85f, 0.82f, 0.78f, a, 2);
+	}
+	else
+	{
+		const SaveSystem::SlotInfo& info = m_Info[m_Slot];
+		char buf[128];
+		sprintf_s(buf, "記録 %d", m_Slot + 1);
+		Hud::DrawTextColor(buf, kSlotX + 40.0f, kSlotTop + 18.0f, 34.0f, 0, 0.96f, 0.90f, 0.80f, a, 2);
+		if (!info.broken)
+		{
+			char time[32];
+			SaveSystem::FormatPlayTime(info.playTime, time, sizeof(time));
+			sprintf_s(buf, "%s　　プレイ時間 %s　　%s", SaveSystem::StoryLabel(info.story), time, info.savedAt);
+			Hud::DrawTextColor(buf, kSlotX + 40.0f, kSlotTop + 80.0f, 24.0f, 0, 0.80f, 0.78f, 0.74f, a, 2);
+		}
+		if (m_State == State::SlotAction)
+		{
+			for (int i = 0; i < SlotRowCount(); i++)
+			{
+				float y = kSlotTop + 190.0f + kActionRowH * i;
+				rowBack(y, kActionRowH - 10.0f, m_Selected == i);
+				Hud::DrawTextColor(SlotActionLabel(i), kSlotX + 70.0f, y + 12.0f, 32.0f, 0, 0.95f, 0.92f, 0.86f, a, 2);
+			}
+		}
+		else
+		{
+			const char* q = (m_ConfirmKind == 0) ? "この記録を消して、最初から始めますか？" : "この記録を削除しますか？（元に戻せません）";
+			Hud::DrawTextColor(q, kSlotX + 40.0f, kSlotTop + 130.0f, 28.0f, 0, 0.95f, 0.60f, 0.50f, a, 2);
+			const char* labels[2] = { "いいえ", "はい" };
+			for (int i = 0; i < 2; i++)
+			{
+				float y = kSlotTop + 190.0f + kActionRowH * i;
+				rowBack(y, kActionRowH - 10.0f, m_Selected == i);
+				Hud::DrawTextColor(labels[i], kSlotX + 70.0f, y + 12.0f, 32.0f, 0, 0.95f, 0.92f, 0.86f, a, 2);
+			}
+		}
+	}
+	if (m_SlotMessageTimer > 0.0f && m_SlotMessage)
+	{
+		float ma = (m_SlotMessageTimer < 0.4f) ? m_SlotMessageTimer / 0.4f : 1.0f;
+		Hud::DrawTextColor(m_SlotMessage, kSlotX + kSlotW * 0.5f, kSlotTop + 590.0f, 26.0f, 1, 0.95f, 0.85f, 0.60f, ma * a, 2);
+	}
 }

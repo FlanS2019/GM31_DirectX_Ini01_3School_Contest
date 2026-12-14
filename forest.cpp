@@ -17,6 +17,7 @@
 #include "fieldMap.h"
 #include "townUI.h"
 #include "world.h"
+#include "areaSound.h"
 #include "progress.h"
 
 void Forest::Init()
@@ -51,6 +52,8 @@ void Forest::Init()
 	Manager::AddGameObject<BattleSound>();
 	Manager::AddGameObject<MenuSound>();
 	Manager::AddGameObject<TownUI>();
+	// X‚Ì‹Èu“`³‚Ì‹uv‚ÆA’¹‚â—tC‚ê‚ÌŠÂ‹«‰¹(‹È‚Ì‚¶‚á‚Ü‚ğ‚µ‚È‚¢¬‚³‚ß‚Ì‰¹—Ê)
+	Manager::AddGameObject<AreaSound>()->Setup("“`³‚Ì‹u", 0.65f, "forest-ambience", 0.32f);
 	Manager::AddGameObject<SettingsScreen>();
 	Manager::AddGameObject<PauseMenu>();
 
