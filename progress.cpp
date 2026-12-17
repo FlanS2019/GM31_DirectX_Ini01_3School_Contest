@@ -114,7 +114,7 @@ void Progress::NewGame()
 	for (int i = 0; i < SpecialCount; i++) s_SpecialOwned[i] = false;
 	s_SpecialOwned[SpecialBasic] = true;
 	s_SpecialSelected = SpecialBasic;
-	s_Outfit = OutfitArmor;
+	s_Outfit = OutfitArmor;   // ‚Í‚¶‚ß‚Í–h‹ï(—·l‚Ì•ž)‚ÌŒ©‚½–Ú
 	for (int i = 0; i < MaterialCount; i++) s_Materials[i] = 0;
 	for (int i = 0; i < 8; i++) s_Quests[i] = QuestNone;
 	s_QuestKills = 0;

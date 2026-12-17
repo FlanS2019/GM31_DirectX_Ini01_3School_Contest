@@ -750,10 +750,17 @@ void Player::Update()
 		float beat = powf(0.5f + 0.5f * sinf(m_IdleTime * 5.5f), 3.0f);
 		BlockStyle weapon = style;
 		style = BlockCharacter::MakeAwakenedStyle(style, 1.0f, beat);
+		// 剣は装備中の剣のまま(形も色も。最終形態でも持ち替えたのが分かるように)
 		style.bladeLength = weapon.bladeLength;
 		style.bladeWidth = weapon.bladeWidth;
 		style.bladeThickness = weapon.bladeThickness;
 		style.gripLength = weapon.gripLength;
+		style.blade = weapon.blade;
+		style.bladeEmission = weapon.bladeEmission;
+		style.bladeEdge = weapon.bladeEdge;
+		style.bladeEdgeEmission = weapon.bladeEdgeEmission;
+		style.guard = weapon.guard;
+		style.grip = weapon.grip;
 	}
 	if (m_State == State::Attack && m_Attack == AttackType::Heavy)
 	{

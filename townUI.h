@@ -25,6 +25,7 @@ public:
 		DebugStage, // デバッグ: ステージを選んでボス戦へ(F10)
 		Quest,    // 依頼所の掲示板(依頼を受ける・報告する)
 		Map,      // 全体の地図(M キー)
+		Inventory,// 持ち物(I キー): 武器・防具をすぐ持ち替えられる
 	};
 
 	// 会話が終わった後にすること
@@ -80,6 +81,18 @@ private:
 	int m_DebugSel = 0;
 	bool m_DepartFromGate = false;   // 森の奥の封印の門から(false = 町の門番の近道)
 	bool m_DepartSecret = false;     // 古い祭壇: 裏ボス「虚無の剣聖」へ挑む確認
+
+	// 持ち物(0 武器 / 1 防具 / 2 道具 / 3 素材 / 4 大切な物)
+	int m_InvTab = 0;
+	int m_InvSel = 0;
+	int m_InvRows[16] = {};
+	int m_InvRowN = 0;
+	void BuildInventoryRows();
+	void UpdateInventory();
+	void DrawInventory();
+	void InventorySelect();
+	void UpdateHotbar();       // 1～9 キーで武器を持ち替える(マイクラの持ち物の列のように)
+	void DrawHotbar();
 
 	// 依頼所
 	int m_QuestSel = 0;

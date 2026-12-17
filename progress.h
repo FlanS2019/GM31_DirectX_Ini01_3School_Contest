@@ -136,7 +136,7 @@ private:
 	static int s_WeaponLevel[WeaponCount];   // ’b–è‰®‚Å’b‚¦‚½’iŠK(0`kMaxWeaponLevel)
 	static bool s_SpecialOwned[SpecialCount];
 	static int s_SpecialSelected;
-	static int s_Outfit;                    // ŠOŒ©: 0 = –h‹ï‚ÌŒ©‚½–Ú / 1 = •“S‚ÌÅIŒ`‘Ô(ƒ‰ƒXƒ{ƒX‚ð“|‚·‚Æ‘I‚×‚é)
+	static int s_Outfit;                    // ŠOŒ©: 0 = –h‹ï‚ÌŒ©‚½–Ú / 1 = •“S‚ÌÅIŒ`‘Ô(ƒNƒŠƒAŒã‚É T ‚Å‘I‚×‚éBÅI‘•”õ‚Í’…‚é‚Æ‚¢‚Â‚à‚±‚ÌŽp)
 	static int s_Materials[MaterialCount];  // ‘fÞ‚Ì”
 	static int s_Quests[8];                 // ˆË—Š‚Ìó‘Ô(QuestState)
 	static int s_QuestKills;                // “¢”°‚ÌˆË—Š‚ðŽó‚¯‚Ä‚©‚ç“|‚µ‚½ƒSƒuƒŠƒ“‚Ì”
@@ -257,8 +257,11 @@ public:
 
 	// ŠOŒ©(Œ©‚½–Ú‚¾‚¯B«”\‚Í‘•”õ’†‚Ì–h‹ï‚Ì‚Ü‚Ü)B–h‹ï‰®‚ÅØ‚è‘Ö‚¦‚é
 	enum Outfit { OutfitArmor = 0, OutfitAwakened = 1 };
+	// ÅI‘•”õ(¹‹RŽm‚ÌŠZE¯‘š‚ÌŠO“…)‚ð’…‚Ä‚¢‚éŠÔ‚ÍA‚¢‚Â‚à•“S‚ÌÅIŒ`‘Ô‚ÌŽpB
+	// ‚»‚êˆÈŠO‚Ì–h‹ï‚Å‚àA‰¤‘‚ð‹~‚Á‚½Œã(ƒNƒŠƒAŒã)‚Í T ‚ÅÅIŒ`‘Ô‚ÌŽp‚ð‘I‚×‚é
+	static bool IsFinalArmor(int armor) { return armor == HolyPlate || armor == StarCloak; }
 	static bool IsAwakenedOutfitUnlocked() { return s_Story >= Ending; }
-	static int GetOutfit() { return (s_Outfit == OutfitAwakened && IsAwakenedOutfitUnlocked()) ? OutfitAwakened : OutfitArmor; }
+	static int GetOutfit() { return (IsFinalArmor(s_ArmorEquipped) || (s_Outfit == OutfitAwakened && IsAwakenedOutfitUnlocked())) ? OutfitAwakened : OutfitArmor; }
 	static void SetOutfit(int outfit) { s_Outfit = (outfit == OutfitAwakened && IsAwakenedOutfitUnlocked()) ? OutfitAwakened : OutfitArmor; }
 
 	// •¨Œê

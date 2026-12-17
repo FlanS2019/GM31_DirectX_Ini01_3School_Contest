@@ -513,6 +513,7 @@ void TownUI::Update()
 	case Mode::Depart: UpdateDepart(); break;
 	case Mode::DebugStage: UpdateDebugStage(); break;
 	case Mode::Quest:  UpdateQuest(); break;
+	case Mode::Inventory: UpdateInventory(); break;
 	case Mode::Map:
 		// 全体の地図: M・Esc で閉じる
 		if (m_ModeTime > 0.1f && (Input::GetKeyTrigger('M') || Input::GetKeyTrigger(VK_ESCAPE) || Input::GetKeyTrigger(VK_BACK)))
@@ -523,6 +524,17 @@ void TownUI::Update()
 		}
 		break;
 	}
+	// I: 持ち物 / 1～9: 武器をすぐ持ち替える
+	if (m_Mode == Mode::Free && Input::GetKeyTrigger('I'))
+	{
+		MenuSound* menuSound = Manager::GetGameObject<MenuSound>();
+		if (menuSound) menuSound->PlayConfirm();
+		m_InvSel = 0;
+		BuildInventoryRows();
+		SetMode(Mode::Inventory);
+		return;
+	}
+	if (m_Mode == Mode::Free) UpdateHotbar();
 	// M: 全体の地図を開く(地図のある場所だけ)
 	if (m_Mode == Mode::Free && Input::GetKeyTrigger('M') && WorldMap::HasMap(World::GetHere()))
 	{
@@ -1336,9 +1348,14 @@ void TownUI::UpdateShop()
 	// 防具屋: T で外見を切り替える(ラスボスを倒すと「黒鉄の最終形態」を選べる。性能は今の防具のまま)
 	if (m_ShopType == 2 && Input::GetKeyTrigger('T'))
 	{
-		if (!Progress::IsAwakenedOutfitUnlocked())
+		if (Progress::IsFinalArmor(Progress::GetArmorEquipped()))
 		{
-			m_ShopMessage = "その外見は……王国を救った剣士にしか似合わないわね。";
+			m_ShopMessage = "その鎧を着ている間は、いつでも黒鉄の最終形態の姿よ。";
+			PlaySoundNg();
+		}
+		else if (!Progress::IsAwakenedOutfitUnlocked())
+		{
+			m_ShopMessage = "その外見は……最終装備か、王国を救った剣士にしか似合わないわね。";
 			PlaySoundNg();
 		}
 		else
@@ -1482,8 +1499,8 @@ void TownUI::DrawHud()
 	{
 		Player* player = Manager::GetGameObject<Player>();
 		bool field = player && !player->IsTownMode();
-		const char* help = field ? "WASD 移動　マウス 視点　左クリック 攻撃　右クリック 強攻撃　Shift ガード　Space 回避　F 回復薬　E 調べる　M 地図"
-			: "WASD 移動　マウス 視点　E 話す・調べる　Space 回避　M 地図　ESC ポーズ";
+		const char* help = field ? "WASD 移動　マウス 視点　左クリック 攻撃　右クリック 強攻撃　Shift ガード　Space 回避　F 回復薬　E 調べる　I 持ち物　1～9 武器　M 地図"
+			: "WASD 移動　マウス 視点　E 話す・調べる　Space 回避　I 持ち物　M 地図　ESC ポーズ";
 		Hud::DrawTextColor(help, SCREEN_WIDTH - 40.0f, SCREEN_HEIGHT - 52.0f, 22.0f, 2, 0.80f, 0.78f, 0.74f, 0.55f, 0);
 	}
 }
@@ -1923,7 +1940,6 @@ void TownUI::DrawShop()
 	{
 		// 今の外見
 		const char* outfit = (Progress::GetOutfit() == Progress::OutfitAwakened) ? "外見：黒鉄の最終形態" : "外見：防具の見た目";
-		if (!Progress::IsAwakenedOutfitUnlocked()) outfit = "外見：防具の見た目(最終形態はクリア後)";
 		Hud::DrawTextColor(outfit, kShopRightX + kShopRightW - 40.0f, kShopTopY + 28.0f, 22.0f, 2, 0.80f, 0.70f, 0.60f, 0.9f * a, 2);
 	}
 
@@ -2078,8 +2094,10 @@ void TownUI::Draw()
 			else if (m_Mode == Mode::Map) WorldMap::DrawFull(place, p->GetPosition(), p->GetYaw(), m_Time);
 		}
 	}
+	if (m_Mode == Mode::Free) DrawHotbar();
 	DrawShop();
 	DrawQuest();
+	DrawInventory();
 	DrawDepart();
 	DrawDebugStage();
 	DrawRunTimer();
@@ -2651,5 +2669,369 @@ bool TownUI::InteractGimmick(int id)
 		return true;
 	default:
 		return false;   // 53 岩戸: 閉じている間は「調べる」で文章を出す(ふつうの見る物と同じ)
+	}
+}
+
+// ===========================================================================
+// 持ち物(I キー)と、武器の持ち替え(1～9 キー)
+// ===========================================================================
+namespace
+{
+	const char* const kInvTabs[5] = { "武器", "防具", "道具", "素材", "大切な物" };
+	// 大切な物(持っている物だけ並べる)
+	struct KeyItem { const char* name; const char* desc; };
+	int GetKeyItems(KeyItem* out, char (*counts)[48])
+	{
+		int n = 0;
+		auto add = [&](const char* desc) { out[n].name = counts[n]; out[n].desc = desc; n++; };
+		int shards = Progress::GetShardCount();
+		if (shards > 0 && !Progress::HasVoidKey())
+		{
+			sprintf_s(counts[n], 48, "封印の欠片(%d/3)", shards);
+			add("紫に透ける小さなかけら。三つそろえて、森の古い祭壇へ。");
+		}
+		if (Progress::HasVoidKey())
+		{
+			strcpy_s(counts[n], 48, "虚ろの鍵");
+			add("虚無の剣聖を倒して手に入れた鍵。森の祭壇の奥、狭間の扉を開く。");
+		}
+		int crystals = Progress::GetRiftCrystalCount();
+		if (crystals > 0 && !Progress::IsLooted(Progress::FlagRiftArmor))
+		{
+			sprintf_s(counts[n], 48, "記憶の結晶(%d/3)", crystals);
+			add("滅びた国の記憶が宿る結晶。狭間の世界の星の祭壇へ還そう。");
+		}
+		int stones = 0;
+		for (int i = 27; i <= 31; i++) if (Progress::IsLooted(i)) stones++;
+		if (stones > 0 && !Progress::IsLooted(Progress::FlagKidReward))
+		{
+			sprintf_s(counts[n], 48, "光る石(%d/5)", stones);
+			add("交易都市の少年ティムの宝物。全部見つけたら届けてあげよう。");
+		}
+		if (Progress::GetTitle())
+		{
+			sprintf_s(counts[n], 48, "称号「%s」", Progress::GetTitle());
+			add("王国最強の剣士を越えた証。");
+		}
+		return n;
+	}
+}
+
+void TownUI::BuildInventoryRows()
+{
+	m_InvRowN = 0;
+	auto push = [&](int i) { if (m_InvRowN < 16) m_InvRows[m_InvRowN++] = i; };
+	switch (m_InvTab)
+	{
+	case 0: for (int i = 0; i < Progress::WeaponCount; i++) if (Progress::IsOwned(i)) push(i); break;
+	case 1: for (int i = 0; i < Progress::ArmorCount; i++) if (Progress::IsArmorOwned(i)) push(i); break;
+	case 2: for (int i = 0; i < Progress::ItemCount; i++) push(i); break;
+	case 3: for (int i = 0; i < Progress::MaterialCount; i++) push(i); break;
+	default:
+	{
+		KeyItem items[8];
+		char counts[8][48];
+		int n = GetKeyItems(items, counts);
+		for (int i = 0; i < n; i++) push(i);
+		break;
+	}
+	}
+	if (m_InvSel >= m_InvRowN) m_InvSel = (m_InvRowN > 0) ? m_InvRowN - 1 : 0;
+}
+
+void TownUI::InventorySelect()
+{
+	if (m_InvSel < 0 || m_InvSel >= m_InvRowN) return;
+	int index = m_InvRows[m_InvSel];
+	char buf[96];
+	if (m_InvTab == 0)
+	{
+		if (Progress::GetEquipped() == index) { PlaySoundNg(); return; }
+		Progress::Equip(index);
+		sprintf_s(buf, "%s を装備した", Progress::GetWeaponInfo(index).name);
+		ShowNotice(buf, 1.6f);
+		PlaySoundOk();
+	}
+	else if (m_InvTab == 1)
+	{
+		if (Progress::GetArmorEquipped() == index) { PlaySoundNg(); return; }
+		Progress::EquipArmor(index);
+		sprintf_s(buf, "%s を装備した", Progress::GetArmorInfo(index).name);
+		ShowNotice(buf, 1.6f);
+		PlaySoundOk();
+	}
+}
+
+void TownUI::UpdateInventory()
+{
+	MenuSound* menuSound = Manager::GetGameObject<MenuSound>();
+	if (m_ModeTime < 0.1f) return;
+	if (Input::GetKeyTrigger('I') || Input::GetKeyTrigger(VK_ESCAPE) || Input::GetKeyTrigger(VK_BACK))
+	{
+		if (menuSound) menuSound->PlayMove();
+		SetMode(Mode::Free);
+		return;
+	}
+	int mx = Input::GetMouseX(), my = Input::GetMouseY();
+	bool mouseMoved = (abs(mx - m_LastMouseX) > 2 || abs(my - m_LastMouseY) > 2);
+	m_LastMouseX = mx;
+	m_LastMouseY = my;
+	bool click = Input::GetMouseLeftTrigger();
+	// 札(タブ): A/D・←→・クリック
+	int tab = m_InvTab;
+	if (Input::GetKeyTrigger('A') || Input::GetKeyTrigger(VK_LEFT)) tab = (tab + 4) % 5;
+	if (Input::GetKeyTrigger('D') || Input::GetKeyTrigger(VK_RIGHT)) tab = (tab + 1) % 5;
+	for (int i = 0; i < 5; i++)
+	{
+		float x = kShopLeftX + 30.0f + i * 148.0f, y = kShopTopY + 96.0f;
+		if (click && mx >= x && mx <= x + 140.0f && my >= y && my <= y + 48.0f) tab = i;
+	}
+	if (tab != m_InvTab)
+	{
+		m_InvTab = tab;
+		m_InvSel = 0;
+		BuildInventoryRows();
+		if (menuSound) menuSound->PlayMove();
+		return;
+	}
+	BuildInventoryRows();   // 持ち替え・数の変化をすぐ映す
+	// 一覧: W/S・マウス
+	for (int i = 0; i < m_InvRowN; i++)
+	{
+		float y = kRowY0 + 20.0f + kRowH * i;
+		bool over = mx >= kShopLeftX && mx <= kShopLeftX + kShopLeftW && my >= y - 8 && my <= y + kRowH - 14;
+		if (over && mouseMoved && m_InvSel != i) { m_InvSel = i; if (menuSound) menuSound->PlayMove(); }
+		if (over && click) { m_InvSel = i; InventorySelect(); return; }
+	}
+	if (m_InvRowN > 0)
+	{
+		if (Input::GetKeyTrigger('W') || Input::GetKeyTrigger(VK_UP)) { m_InvSel = (m_InvSel + m_InvRowN - 1) % m_InvRowN; if (menuSound) menuSound->PlayMove(); }
+		if (Input::GetKeyTrigger('S') || Input::GetKeyTrigger(VK_DOWN)) { m_InvSel = (m_InvSel + 1) % m_InvRowN; if (menuSound) menuSound->PlayMove(); }
+	}
+	if (ConfirmPressed()) InventorySelect();
+	// T: 外見(最終形態 / 防具の見た目)
+	if (Input::GetKeyTrigger('T'))
+	{
+		if (Progress::IsFinalArmor(Progress::GetArmorEquipped()))
+		{
+			ShowNotice("最終装備を着ている間は、黒鉄の最終形態の姿", 1.8f);
+			PlaySoundNg();
+		}
+		else if (!Progress::IsAwakenedOutfitUnlocked())
+		{
+			ShowNotice("最終形態の姿は、最終装備を着るかクリア後に選べる", 1.8f);
+			PlaySoundNg();
+		}
+		else
+		{
+			bool awaken = Progress::GetOutfit() != Progress::OutfitAwakened;
+			Progress::SetOutfit(awaken ? Progress::OutfitAwakened : Progress::OutfitArmor);
+			ShowNotice(awaken ? "外見：黒鉄の最終形態" : "外見：防具の見た目", 1.4f);
+			if (menuSound) menuSound->PlayConfirm();
+		}
+	}
+}
+
+void TownUI::DrawInventory()
+{
+	if (m_Mode != Mode::Inventory) return;
+	float a = Smooth(m_ModeTime / 0.2f);
+	Hud::DrawFullScreenTint(0.0f, 0.0f, 0.0f, 0.5f * a);
+	char buf[128];
+
+	// ---- 左: 札と一覧 ----
+	Panel(kShopLeftX, kShopTopY, kShopLeftW, kShopH, a);
+	Hud::DrawTextColor("持ち物", kShopLeftX + 40.0f, kShopTopY + 24.0f, 44.0f, 0, 1.0f, 0.90f, 0.75f, a, 2);
+	sprintf_s(buf, "%d ルーン", Progress::GetRunes());
+	Hud::DrawTextColor(buf, kShopLeftX + kShopLeftW - 40.0f, kShopTopY + 40.0f, 28.0f, 2, 0.70f, 0.88f, 1.0f, a, 2);
+	for (int i = 0; i < 5; i++)
+	{
+		float x = kShopLeftX + 30.0f + i * 148.0f, y = kShopTopY + 96.0f;
+		bool sel = (i == m_InvTab);
+		Hud::DrawFilledRect(x, y, 140.0f, 48.0f, sel ? 0.32f : 0.10f, sel ? 0.09f : 0.09f, sel ? 0.06f : 0.10f, 0.9f * a);
+		Hud::DrawTextColor(kInvTabs[i], x + 70.0f, y + 9.0f, 26.0f, 1, sel ? 1.0f : 0.65f, sel ? 0.92f : 0.62f, sel ? 0.80f : 0.58f, a, 2);
+	}
+	KeyItem keys[8];
+	char counts[8][48];
+	int keyN = (m_InvTab == 4) ? GetKeyItems(keys, counts) : 0;
+	if (m_InvRowN == 0)
+	{
+		Hud::DrawTextColor(m_InvTab == 4 ? "まだ何も持っていない" : "なし", kShopLeftX + 56.0f, kRowY0 + 26.0f, 30.0f, 0, 0.6f, 0.6f, 0.6f, a, 2);
+	}
+	for (int i = 0; i < m_InvRowN; i++)
+	{
+		int index = m_InvRows[i];
+		float y = kRowY0 + 20.0f + kRowH * i;
+		bool sel = (i == m_InvSel);
+		if (sel) Hud::DrawFilledRect(kShopLeftX + 24.0f, y - 8.0f, kShopLeftW - 48.0f, kRowH - 14.0f, 0.32f, 0.09f, 0.06f, 0.85f * a);
+		if (sel) Hud::DrawFilledRect(kShopLeftX + 24.0f, y - 8.0f, 4.0f, kRowH - 14.0f, 0.95f, 0.45f, 0.20f, a);
+		const char* tag = nullptr;
+		char right[48] = "";
+		if (m_InvTab == 0)
+		{
+			int lv = Progress::GetWeaponLevel(index);
+			if (lv > 0) sprintf_s(buf, "%s +%d", Progress::GetWeaponInfo(index).name, lv);
+			else strcpy_s(buf, Progress::GetWeaponInfo(index).name);
+			sprintf_s(right, "攻撃 %d", Progress::GetEnhancedAttack(index));
+			if (Progress::GetEquipped() == index) tag = "装備中";
+			// 持ち替えのキー(1～9)
+			char num[8];
+			sprintf_s(num, "%d", i + 1);
+			Hud::DrawTextColor(num, kShopLeftX + 40.0f, y + 12.0f, 22.0f, 1, 0.75f, 0.70f, 0.60f, 0.8f * a, 2);
+		}
+		else if (m_InvTab == 1)
+		{
+			strcpy_s(buf, Progress::GetArmorInfo(index).name);
+			sprintf_s(right, "防御 %d", Progress::GetArmorInfo(index).defense);
+			if (Progress::GetArmorEquipped() == index) tag = "装備中";
+		}
+		else if (m_InvTab == 2) { strcpy_s(buf, Progress::GetItemInfo(index).name); sprintf_s(right, "×%d", Progress::GetItemCount(index)); }
+		else if (m_InvTab == 3) { strcpy_s(buf, Progress::GetMaterialInfo(index).name); sprintf_s(right, "×%d", Progress::GetMaterial(index)); }
+		else strcpy_s(buf, index < keyN ? keys[index].name : "");
+		Hud::DrawTextColor(buf, kShopLeftX + 64.0f, y + 6.0f, 32.0f, 0, 0.96f, 0.92f, 0.86f, a, 2);
+		if (right[0]) Hud::DrawTextColor(right, kShopLeftX + kShopLeftW - 56.0f, y + 10.0f, 28.0f, 2, 0.70f, 0.88f, 1.0f, a, 2);
+		if (tag) Hud::DrawTextColor(tag, kShopLeftX + 440.0f, y + 14.0f, 22.0f, 0, 0.95f, 0.75f, 0.40f, 0.9f * a, 2);
+	}
+
+	// ---- 右: いまの装備と、選んだ物の説明 ----
+	Panel(kShopRightX, kShopTopY, kShopRightW, kShopH, a);
+	Hud::DrawTextColor("いまの装備", kShopRightX + 44.0f, kShopTopY + 28.0f, 26.0f, 0, 0.85f, 0.55f, 0.30f, a, 2);
+	int ew = Progress::GetEquipped();
+	int lv = Progress::GetWeaponLevel(ew);
+	if (lv > 0) sprintf_s(buf, "武器　%s +%d　(攻撃 %d)", Progress::GetWeaponInfo(ew).name, lv, Progress::GetEnhancedAttack(ew));
+	else sprintf_s(buf, "武器　%s　(攻撃 %d)", Progress::GetWeaponInfo(ew).name, Progress::GetEnhancedAttack(ew));
+	Hud::DrawTextColor(buf, kShopRightX + 44.0f, kShopTopY + 70.0f, 30.0f, 0, 0.96f, 0.92f, 0.86f, a, 2);
+	const Progress::ArmorInfo& ea = Progress::GetEquippedArmorInfo();
+	sprintf_s(buf, "防具　%s　(防御 %d / ダメージ -%d%%)", ea.name, ea.defense, (int)(ea.damageCut * 100.0f + 0.5f));
+	Hud::DrawTextColor(buf, kShopRightX + 44.0f, kShopTopY + 114.0f, 30.0f, 0, 0.96f, 0.92f, 0.86f, a, 2);
+	sprintf_s(buf, "必殺技　%s", Progress::GetSpecialInfo(Progress::GetSelectedSpecial()).name);
+	Hud::DrawTextColor(buf, kShopRightX + 44.0f, kShopTopY + 158.0f, 26.0f, 0, 0.85f, 0.82f, 0.76f, a, 2);
+	sprintf_s(buf, "外見　%s(T で切り替え)", Progress::GetOutfit() == Progress::OutfitAwakened ? "黒鉄の最終形態" : "防具の見た目");
+	Hud::DrawTextColor(buf, kShopRightX + 44.0f, kShopTopY + 198.0f, 26.0f, 0, 0.85f, 0.82f, 0.76f, a, 2);
+	Hud::DrawLine(kShopRightX + 30.0f, kShopTopY + 250.0f, kShopRightX + kShopRightW - 30.0f, kShopTopY + 250.0f, 1.0f, 0.55f, 0.42f, 0.26f, 0.6f * a);
+	if (m_InvSel < m_InvRowN)
+	{
+		int index = m_InvRows[m_InvSel];
+		const char* name = "";
+		const char* desc = "";
+		if (m_InvTab == 0) { name = Progress::GetWeaponInfo(index).name; desc = Progress::GetWeaponInfo(index).desc; }
+		else if (m_InvTab == 1) { name = Progress::GetArmorInfo(index).name; desc = Progress::GetArmorInfo(index).desc; }
+		else if (m_InvTab == 2) { name = Progress::GetItemInfo(index).name; desc = Progress::GetItemInfo(index).desc; }
+		else if (m_InvTab == 3) { name = Progress::GetMaterialInfo(index).name; desc = Progress::GetMaterialInfo(index).desc; }
+		else if (index < keyN) { name = keys[index].name; desc = keys[index].desc; }
+		Hud::DrawTextColor(name, kShopRightX + 44.0f, kShopTopY + 280.0f, 44.0f, 0, 1.0f, 0.94f, 0.84f, a, 2);
+		char lines[3][128];
+		int n = SplitSentences(desc, lines, 3);
+		for (int i = 0; i < n; i++) Hud::DrawTextColor(lines[i], kShopRightX + 44.0f, kShopTopY + 360.0f + i * 42.0f, 28.0f, 0, 0.86f, 0.83f, 0.78f, a, 2);
+		if (m_InvTab <= 1)
+		{
+			bool equipped = (m_InvTab == 0) ? Progress::GetEquipped() == index : Progress::GetArmorEquipped() == index;
+			Hud::DrawTextColor(equipped ? "装備中" : "E・クリック　すぐに装備する", kShopRightX + 44.0f, kShopTopY + 520.0f, 30.0f, 0,
+				equipped ? 0.95f : 1.0f, equipped ? 0.75f : 0.85f, equipped ? 0.40f : 0.45f, a, 2);
+		}
+	}
+	Hud::DrawTextColor("A/D 札を切り替え　　W/S・マウス 選ぶ　　E・クリック 装備　　T 外見　　I・Esc 閉じる",
+		SCREEN_WIDTH * 0.5f, SCREEN_HEIGHT - 120.0f, 22.0f, 1, 0.80f, 0.78f, 0.74f, 0.6f * a, 0);
+}
+
+void TownUI::UpdateHotbar()
+{
+	// 1～9: 持っている武器の n 番目に持ち替える(攻撃の途中でも次の一振りから)
+	int owned[16], n = 0;
+	for (int i = 0; i < Progress::WeaponCount && n < 16; i++) if (Progress::IsOwned(i)) owned[n++] = i;
+	for (int k = 0; k < 9 && k < n; k++)
+	{
+		if (!Input::GetKeyTrigger('1' + k)) continue;
+		if (Progress::GetEquipped() == owned[k]) return;
+		Progress::Equip(owned[k]);
+		char buf[64];
+		sprintf_s(buf, "%s に持ち替えた", Progress::GetWeaponInfo(owned[k]).name);
+		ShowNotice(buf, 1.2f);
+		BattleSound::PlayGlobal(BattleSe::Guard, 1.5f, 0.3f);
+		return;
+	}
+}
+
+namespace
+{
+	// 持ち物の列の剣の絵(武器ごとの刃・縁・鍔の色と太さ。Player の剣の色と同じ)
+	struct WeaponIcon { XMFLOAT3 blade, edge, guard; float width; };
+	const WeaponIcon kWeaponIcons[] =
+	{
+		{ { 0.86f, 0.88f, 0.92f }, { 0.98f, 0.99f, 1.00f }, { 0.62f, 0.44f, 0.20f }, 4.0f },   // 剣
+		{ { 0.82f, 0.86f, 0.94f }, { 0.98f, 0.99f, 1.00f }, { 0.85f, 0.68f, 0.22f }, 6.5f },   // 大剣
+		{ { 0.80f, 0.86f, 0.98f }, { 0.75f, 0.85f, 1.00f }, { 0.92f, 0.74f, 0.28f }, 4.5f },   // 騎士の長剣
+		{ { 0.22f, 0.20f, 0.23f }, { 0.95f, 0.30f, 0.15f }, { 0.35f, 0.31f, 0.33f }, 7.0f },   // 黒鉄の大剣
+		{ { 0.95f, 0.93f, 0.82f }, { 1.00f, 0.92f, 0.60f }, { 0.98f, 0.80f, 0.30f }, 5.0f },   // 聖剣アストレア
+		{ { 0.40f, 0.39f, 0.42f }, { 1.00f, 0.55f, 0.15f }, { 0.40f, 0.35f, 0.30f }, 7.5f },   // 破城の大剣
+		{ { 0.16f, 0.12f, 0.26f }, { 0.70f, 0.70f, 1.00f }, { 0.78f, 0.74f, 0.96f }, 5.0f },   // 虚空剣ヌル
+	};
+
+	// 斜め(左下 → 右上)の剣を描く。s = 大きさ(1 で 74px の枠に収まる)
+	void DrawSwordIcon(int weapon, float cx, float cy, float s, float alpha)
+	{
+		const WeaponIcon& ic = kWeaponIcons[(weapon >= 0 && weapon < 7) ? weapon : 0];
+		const float dx = 0.7071f, dy = -0.7071f;   // 刃の向き(右上)
+		const float nx = 0.7071f, ny = 0.7071f;    // 横
+		float w = ic.width * s;
+		float bx = cx - dx * 9.0f * s, by = cy - dy * 9.0f * s;     // 刃の根元
+		float tx = cx + dx * 22.0f * s, ty = cy + dy * 22.0f * s;   // 刃の先の手前
+		float xs[5] = { bx + nx * w, tx + nx * w * 0.8f, tx + dx * 7.0f * s, tx - nx * w * 0.8f, bx - nx * w };
+		float ys[5] = { by + ny * w, ty + ny * w * 0.8f, ty + dy * 7.0f * s, ty - ny * w * 0.8f, by - ny * w };
+		Hud::DrawFilledPolygon(xs, ys, 5, ic.blade.x, ic.blade.y, ic.blade.z, alpha);
+		Hud::DrawLine(bx, by, tx + dx * 6.0f * s, ty + dy * 6.0f * s, 1.6f * s, ic.edge.x, ic.edge.y, ic.edge.z, alpha);
+		// 鍔・柄・柄頭
+		Hud::DrawLine(bx + nx * 10.0f * s, by + ny * 10.0f * s, bx - nx * 10.0f * s, by - ny * 10.0f * s, 4.0f * s, ic.guard.x, ic.guard.y, ic.guard.z, alpha);
+		float gx = bx - dx * 12.0f * s, gy = by - dy * 12.0f * s;
+		Hud::DrawLine(bx, by, gx, gy, 4.0f * s, 0.30f, 0.18f, 0.10f, alpha);
+		Hud::DrawFilledEllipse(gx - dx * 2.0f * s, gy - dy * 2.0f * s, 3.2f * s, 3.2f * s, ic.guard.x, ic.guard.y, ic.guard.z, alpha);
+	}
+}
+
+void TownUI::DrawHotbar()
+{
+	// 画面の下の真ん中: 持っている武器の列(マイクラの持ち物の列のように)。番号キーで持ち替え、装備中の枠は金色
+	int owned[16], n = 0;
+	for (int i = 0; i < Progress::WeaponCount && n < 9; i++) if (Progress::IsOwned(i)) owned[n++] = i;
+	if (n <= 1) return;
+	const float slot = 74.0f, gap = 6.0f;
+	float total = n * slot + (n - 1) * gap;
+	float x0 = SCREEN_WIDTH * 0.5f - total * 0.5f, y = SCREEN_HEIGHT - 134.0f;
+	// 列の下地
+	Hud::DrawFilledRect(x0 - 8.0f, y - 8.0f, total + 16.0f, slot + 16.0f, 0.02f, 0.02f, 0.03f, 0.55f);
+	int equippedSlot = -1;
+	for (int k = 0; k < n; k++)
+	{
+		bool eq = Progress::GetEquipped() == owned[k];
+		if (eq) equippedSlot = k;
+		float sx = x0 + k * (slot + gap);
+		Hud::DrawFilledRect(sx, y, slot, slot, eq ? 0.22f : 0.08f, eq ? 0.14f : 0.08f, eq ? 0.08f : 0.09f, eq ? 0.92f : 0.80f);
+		// 枠(装備中は金色で太く)
+		float lw = eq ? 3.0f : 1.0f;
+		float r = eq ? 1.0f : 0.45f, g = eq ? 0.78f : 0.38f, b = eq ? 0.32f : 0.30f;
+		Hud::DrawLine(sx, y, sx + slot, y, lw, r, g, b, 1.0f);
+		Hud::DrawLine(sx, y + slot, sx + slot, y + slot, lw, r, g, b, 1.0f);
+		Hud::DrawLine(sx, y, sx, y + slot, lw, r, g, b, 1.0f);
+		Hud::DrawLine(sx + slot, y, sx + slot, y + slot, lw, r, g, b, 1.0f);
+		DrawSwordIcon(owned[k], sx + slot * 0.5f + 2.0f, y + slot * 0.5f + 2.0f, 0.95f, eq ? 1.0f : 0.75f);
+		char num[8];
+		sprintf_s(num, "%d", k + 1);
+		Hud::DrawTextColor(num, sx + 6.0f, y + 2.0f, 18.0f, 0, 0.92f, 0.86f, 0.70f, 0.9f, 0);
+		int lv = Progress::GetWeaponLevel(owned[k]);
+		if (lv > 0)
+		{
+			sprintf_s(num, "+%d", lv);
+			Hud::DrawTextColor(num, sx + slot - 6.0f, y + slot - 24.0f, 18.0f, 2, 0.60f, 0.90f, 1.0f, 0.95f, 0);
+		}
+	}
+	// 装備中の武器の名前(列の上)
+	if (equippedSlot >= 0)
+	{
+		char buf[64];
+		int w = owned[equippedSlot];
+		int lv = Progress::GetWeaponLevel(w);
+		if (lv > 0) sprintf_s(buf, "%s +%d", Progress::GetWeaponInfo(w).name, lv);
+		else sprintf_s(buf, "%s", Progress::GetWeaponInfo(w).name);
+		Hud::DrawTextColor(buf, SCREEN_WIDTH * 0.5f, y - 44.0f, 24.0f, 1, 1.0f, 0.92f, 0.80f, 0.95f, 2);
 	}
 }
