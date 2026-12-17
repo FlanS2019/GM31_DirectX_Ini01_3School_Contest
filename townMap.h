@@ -29,6 +29,8 @@ public:
 		Guard,       // 門番(出発)
 		Villager,    // 町の人(一言)
 		QuestKid,    // 交易都市の少年(光る石さがしの頼みごと)
+		QuestBoard,  // 依頼所の受付(依頼を受ける・報告する。交易都市)
+		MaterialShop,// 珍品商(素材を売り買いする。交易都市)
 	};
 
 	struct Npc
@@ -48,6 +50,7 @@ public:
 		int walkPath = -1;     // 0 以上: 街の道を歩き続ける人(話しかけられない)
 		float walkPos = 0.0f;  // 道の上の進んだ距離
 		float walkSpeed = 1.2f;
+		bool hidden = false;   // 夜は家に帰っている(描かない)
 	};
 
 	// 建物の上に浮かぶ名前(近づくと表示)
@@ -69,6 +72,7 @@ private:
 	void InitCity();
 	void BuildCityNpcs();
 	void AddCityWalkers();
+	void AddTownWalkers();
 	void AddStoneSparkles();
 
 	void AddBox(float minX, float minZ, float maxX, float maxZ) { m_Colliders.push_back({ minX, minZ, maxX, maxZ }); }

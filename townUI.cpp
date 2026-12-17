@@ -22,6 +22,10 @@
 #include "save.h"
 #include "loadingScreen.h"
 #include "effectManager.h"
+#include "quest.h"
+#include "worldMap.h"
+#include "dayNight.h"
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <cmath>
@@ -189,16 +193,22 @@ namespace
 	const char* kSkillGreeting = "技を求めるか。授けるのは型だけだ。使いこなすのはお前の腕だぞ。";
 
 	const char* kSmithGreeting = "鍛えてほしい剣を出しな。いい鉄は、叩くほど強くなる。";
+	const char* kMaterialGreeting = "おや、旅の剣士さん。珍しい石や牙、買うのも売るのもこのゼノにおまかせを。";
+	const char* kQuestGreeting = "ようこそ、リーベルトの依頼所へ。腕の立つ人は大歓迎よ。";
+	const char* kQuestGreetingReport = "おかえりなさい！ 報告できる依頼があるみたいね。";
+	const char* kQuestKeeper = "受付 リナ";
 	char s_ShopMessageBuf[128] = {};
 
 	// 店ごとの言葉(0=武器屋 1=道具屋 2=防具屋 3=剣術師範 4=鍛冶屋)。交易都市では店主が違う
 	const char* ShopTitle(int type)
 	{
+		if (type == 5) return "珍品商";
 		if (type == 1 && TownMap::GetCity() == 1) return "薬屋";
 		return type == 0 ? "武器屋" : type == 2 ? "防具屋" : type == 3 ? "剣術師範" : type == 4 ? "鍛冶屋" : "道具屋";
 	}
 	const char* ShopKeeper(int type)
 	{
+		if (type == 5) return "ゼノ";
 		if (TownMap::GetCity() == 1)
 			return type == 0 ? "ロルフ" : type == 2 ? "イルザ" : type == 4 ? "ドルガン" : type == 3 ? "ヴァルド" : "ノア";
 		return type == 0 ? "ガルド" : type == 2 ? "ブレン" : type == 3 ? "ヴァルド" : "ミナ";
@@ -366,6 +376,10 @@ void TownUI::Init()
 	m_ExitFocus = -1;
 	for (ItemNotice& n : s_ItemNotices) n.timer = 0.0f;
 	PauseMenu::SetBlocked(false);
+	// 場所に来るたびに: 素材の採れる場所が元に戻る / 森の駆け抜けはやり直せる
+	Loot::ResetGathered();
+	Quest::ResetRun();
+	DayNight::BeginScene(World::GetHere());   // 昼と夜: このシーンの光の色を覚えて、今の時刻の色にする
 
 	// 初めて町に来た時: ナレーション(町の中だけ)
 	if (Map() && Progress::GetStory() == Progress::Prologue && !Progress::IsMayorHeard(Progress::Prologue))
@@ -480,7 +494,13 @@ void TownUI::Update()
 		}
 	}
 
+	DayNight::Update(dt, World::GetHere());
+	{
+		Player* p = Manager::GetGameObject<Player>();
+		if (p) WorldMap::Update(World::GetHere(), p->GetPosition());
+	}
 	if (Manager::IsChangingScene()) return;
+	UpdateRunQuest();
 	SettingsScreen* settings = Manager::GetGameObject<SettingsScreen>();
 	PauseMenu* pause = Manager::GetGameObject<PauseMenu>();
 	if ((settings && settings->IsOpen()) || (pause && pause->IsOpen())) return;
@@ -492,6 +512,23 @@ void TownUI::Update()
 	case Mode::Shop:   UpdateShop(); break;
 	case Mode::Depart: UpdateDepart(); break;
 	case Mode::DebugStage: UpdateDebugStage(); break;
+	case Mode::Quest:  UpdateQuest(); break;
+	case Mode::Map:
+		// 全体の地図: M・Esc で閉じる
+		if (m_ModeTime > 0.1f && (Input::GetKeyTrigger('M') || Input::GetKeyTrigger(VK_ESCAPE) || Input::GetKeyTrigger(VK_BACK)))
+		{
+			MenuSound* menuSound = Manager::GetGameObject<MenuSound>();
+			if (menuSound) menuSound->PlayMove();
+			SetMode(Mode::Free);
+		}
+		break;
+	}
+	// M: 全体の地図を開く(地図のある場所だけ)
+	if (m_Mode == Mode::Free && Input::GetKeyTrigger('M') && WorldMap::HasMap(World::GetHere()))
+	{
+		MenuSound* menuSound = Manager::GetGameObject<MenuSound>();
+		if (menuSound) menuSound->PlayConfirm();
+		SetMode(Mode::Map);
 	}
 }
 
@@ -549,6 +586,7 @@ void TownUI::FindInteraction()
 	for (int i = 0; i < (int)exits.size(); i++)
 	{
 		if (exits[i].place == World::RiftPlace && !Progress::HasVoidKey()) continue;   // 狭間の扉は虚ろの鍵が無いと開かない
+		if (exits[i].place == World::CavePlace && !Progress::IsLooted(52)) continue;   // 隠し洞窟は岩戸が開くまで入れない
 		float dx = exits[i].x - p.x, dz = exits[i].z - p.z;
 		float d = sqrtf(dx * dx + dz * dz);
 		if (d < exits[i].radius && d < best) { best = d; m_ExitFocus = i; m_InteractFocus = -1; }
@@ -606,6 +644,8 @@ void TownUI::Interact(int index)
 	if (!layout || index < 0 || index >= (int)layout->GetInteracts().size()) return;
 	const Loot::Entry* e = Loot::Find(layout->GetInteracts()[index].id);
 	if (!e) return;
+	if (InteractGather(index)) return;
+	if (InteractGimmick(e->id)) return;
 	if (InteractSecret(e->id)) return;
 
 	// 読む・見る: 会話の窓で文章を出す(何度でも)
@@ -710,6 +750,12 @@ void TownUI::StartTalk(const TownMap::Npc& npc)
 		break;
 	case TownMap::Role::Blacksmith:
 		OpenShop(4);
+		break;
+	case TownMap::Role::MaterialShop:
+		OpenShop(5);
+		break;
+	case TownMap::Role::QuestBoard:
+		OpenQuestBoard();
 		break;
 	case TownMap::Role::Inn:
 		BeginLines(TownMap::GetCity() == 1 ? kInnLines : kTownInnLines, 2, After::InnRest);
@@ -874,7 +920,7 @@ void TownUI::OpenShop(int type)
 	m_ShopSel = 0;
 	m_Confirm = 0;
 	m_ConfirmSel = 0;
-	m_ShopMessage = (type == 0) ? kWeaponGreeting : (type == 2) ? kArmorGreeting : (type == 3) ? kSkillGreeting : (type == 4) ? kSmithGreeting : kItemGreeting;
+	m_ShopMessage = (type == 0) ? kWeaponGreeting : (type == 2) ? kArmorGreeting : (type == 3) ? kSkillGreeting : (type == 4) ? kSmithGreeting : (type == 5) ? kMaterialGreeting : kItemGreeting;
 	if (TownMap::GetCity() == 1 && type == 0) m_ShopMessage = "ようこそリーベルトへ。王都の名工の品を揃えてるぜ。";
 	if (TownMap::GetCity() == 1 && type == 2) m_ShopMessage = "いらっしゃい。命を預ける鎧よ、妥協はしないで。";
 
@@ -887,6 +933,7 @@ void TownUI::OpenShop(int type)
 	else if (type == 2) { for (int i = 0; i < Progress::ArmorCount; i++) { int m = Progress::GetArmorInfo(i).shopMask; if ((m & cityBit) || (m == 0 && Progress::IsArmorOwned(i))) push(i); } }
 	else if (type == 3) { for (int i = 0; i < Progress::SpecialCount; i++) push(i); }
 	else if (type == 4) { for (int i = 0; i < Progress::WeaponCount; i++) if (Progress::IsOwned(i)) push(i); }
+	else if (type == 5) { for (int i = 0; i < Progress::MaterialCount; i++) push(i); }
 	else { for (int i = 0; i < Progress::ItemCount; i++) push(i); }
 	SetMode(Mode::Shop);
 }
@@ -901,7 +948,7 @@ bool TownUI::ShopRowLocked(int row) const
 {
 	if (s_DebugFree) return false;
 	// 武器・防具は物語の段階で入荷する(表の unlockStory)。上級回復薬は採掘場の核を取り戻してから
-	if (m_ShopType == 4) return false;
+	if (m_ShopType == 4 || m_ShopType == 5) return false;
 	if (IsGearShop())
 	{
 		Gear g = GetGear(row);
@@ -925,7 +972,7 @@ TownUI::Gear TownUI::GetGear(int row) const
 		int lv = Progress::GetWeaponLevel(index);
 		if (lv > 0) sprintf_s(name, 48, "%s +%d", w.name, lv);
 		else strcpy_s(name, 48, w.name);
-		g = { name, "鍛えるごとに威力が8%上がる。最大で +3 まで。鍛えた分は装備を替えても残る。", ShopPrice(Progress::GetEnhanceCost(index)),
+		g = { name, "鍛えるごとに威力が8%上がる(最大 +3)。ルーンのほかに鉄鉱石などの素材が要る。鍛えた分は装備を替えても残る。", ShopPrice(Progress::GetEnhanceCost(index)),
 			Progress::Prologue, false, Progress::GetEquipped() == index };
 	}
 	else if (m_ShopType == 3)
@@ -995,6 +1042,21 @@ void TownUI::ShopSelect()
 			PlaySoundNg();
 			return;
 		}
+		if (!s_DebugFree && !Progress::HasEnhanceMaterials(RowItem(m_ShopSel)))
+		{
+			// 足りない素材を言う(最初の1つ)
+			Progress::EnhanceNeed need = Progress::GetEnhanceNeed(RowItem(m_ShopSel));
+			for (int i = 0; i < Progress::MaterialCount; i++)
+			{
+				int lack = need.need[i] - Progress::GetMaterial(i);
+				if (lack <= 0) continue;
+				sprintf_s(s_ShopMessageBuf, "素材が足りん。%sがあと %d 要る。", Progress::GetMaterialInfo(i).name, lack);
+				break;
+			}
+			m_ShopMessage = s_ShopMessageBuf;
+			PlaySoundNg();
+			return;
+		}
 		m_Confirm = 1;
 		m_ConfirmSel = 0;
 		return;
@@ -1019,6 +1081,24 @@ void TownUI::ShopSelect()
 		if (Progress::GetRunes() < info.price)
 		{
 			m_ShopMessage = "ルーンが足りないな。外で稼いでから来な。";
+			PlaySoundNg();
+			return;
+		}
+		m_Confirm = 1;
+		m_ConfirmSel = 0;
+	}
+	else if (IsMaterialShop())
+	{
+		int m = RowItem(m_ShopSel);
+		if (Progress::GetMaterial(m) >= Progress::kMaxMaterial)
+		{
+			m_ShopMessage = "それ以上は、かばんに入りませんよ。";
+			PlaySoundNg();
+			return;
+		}
+		if (Progress::GetRunes() < ShopPrice(Progress::GetMaterialInfo(m).price))
+		{
+			m_ShopMessage = "おっと、ルーンが足りないようで。";
 			PlaySoundNg();
 			return;
 		}
@@ -1097,15 +1177,46 @@ void TownUI::UpdateShop()
 			if (kind == 3) m_ShopMessage = "気が向いたら、いつでも持ち替えな。";
 			return; // いいえ / あとで
 		}
+		if (kind == 4)
+		{
+			// 武器を売る(半値。鍛えた段階は消える)
+			int w = RowItem(m_ShopSel);
+			if (Progress::CanSellWeapon(w))
+			{
+				int price = Progress::GetWeaponInfo(w).price / 2;
+				Progress::TakeWeapon(w);
+				Progress::AddRunes(price);
+				sprintf_s(s_ShopMessageBuf, "%d ルーンで引き取った。大事に使われてたな。", price);
+				m_ShopMessage = s_ShopMessageBuf;
+				PlaySoundOk();
+			}
+			return;
+		}
+		if (kind == 5)
+		{
+			// 素材を1つ売る(半値)
+			int m = RowItem(m_ShopSel);
+			if (Progress::SpendMaterial(m, 1))
+			{
+				int price = Progress::GetMaterialInfo(m).price / 2;
+				Progress::AddRunes(price);
+				sprintf_s(s_ShopMessageBuf, "まいど。%s、%d ルーンで頂きます。", Progress::GetMaterialInfo(m).name, price);
+				m_ShopMessage = s_ShopMessageBuf;
+				PlaySoundOk();
+			}
+			return;
+		}
 		if (IsGearShop())
 		{
 			int w = m_ShopSel;
 			if (kind == 1)
 			{
 				// 購入: 残高確認 → 減算 → 付与 の順(足りなければ何も起きない)
-				if (m_ShopType == 4 && Progress::SpendRunes(GetGear(w).price))
+				bool smithOk = (m_ShopType != 4) || s_DebugFree || Progress::HasEnhanceMaterials(RowItem(w));
+				if (m_ShopType == 4 && smithOk && Progress::SpendRunes(GetGear(w).price))
 				{
-					// 鍛冶屋: 鍛えたらそのまま(装備の確認は出さない)
+					// 鍛冶屋: 鍛えたらそのまま(装備の確認は出さない)。素材も使う
+					if (!s_DebugFree) Progress::SpendEnhanceMaterials(RowItem(w));
 					GiveGear(w);
 					PlaySoundOk();
 					BattleSound::PlayGlobal(BattleSe::Guard, 1.4f, 0.6f);
@@ -1134,6 +1245,21 @@ void TownUI::UpdateShop()
 				sprintf_s(buf, (m_ShopType == 3) ? "必殺技を %s にした" : "%s を装備した", GetGear(w).name);
 				ShowNotice(buf, 1.8f);
 				m_ShopMessage = (m_ShopType == 2) ? "よく似合ってる。見違えたな。" : (m_ShopType == 3) ? "R の一振りに、その技を込めろ。" : "よく似合ってる。振り回して壁を壊すなよ。";
+			}
+		}
+		else if (IsMaterialShop())
+		{
+			int m = RowItem(m_ShopSel);
+			if (Progress::SpendRunes(ShopPrice(Progress::GetMaterialInfo(m).price)))
+			{
+				Progress::AddMaterial(m, 1);
+				PlaySoundOk();
+				m_ShopMessage = "毎度あり。いい品でしょう？";
+			}
+			else
+			{
+				m_ShopMessage = "おっと、ルーンが足りないようで。";
+				PlaySoundNg();
 			}
 		}
 		else
@@ -1183,6 +1309,29 @@ void TownUI::UpdateShop()
 	{
 		SetMode(Mode::Free);
 		return;
+	}
+	// 武器屋: X で持っている武器を売る(装備中・初期の剣は売れない) / 珍品商: X で素材を1つ売る
+	if (Input::GetKeyTrigger('X') && m_ShopSel < ShopRowCount() - 1)
+	{
+		if (m_ShopType == 0)
+		{
+			int w = RowItem(m_ShopSel);
+			if (Progress::CanSellWeapon(w)) { m_Confirm = 4; m_ConfirmSel = 1; if (menuSound) menuSound->PlayConfirm(); }
+			else
+			{
+				m_ShopMessage = !Progress::IsOwned(w) ? "持ってない物は買い取れねえな。"
+					: (w == Progress::GetEquipped()) ? "腰に下げてるやつは売れねえよ。先に持ち替えな。" : "そいつは買い取れねえ。大事にしな。";
+				PlaySoundNg();
+			}
+			return;
+		}
+		if (m_ShopType == 5)
+		{
+			int m = RowItem(m_ShopSel);
+			if (Progress::GetMaterial(m) > 0) { m_Confirm = 5; m_ConfirmSel = 0; if (menuSound) menuSound->PlayConfirm(); }
+			else { m_ShopMessage = "売る物がないようですな。"; PlaySoundNg(); }
+			return;
+		}
 	}
 	// 防具屋: T で外見を切り替える(ラスボスを倒すと「黒鉄の最終形態」を選べる。性能は今の防具のまま)
 	if (m_ShopType == 2 && Input::GetKeyTrigger('T'))
@@ -1294,7 +1443,7 @@ void TownUI::DrawHud()
 	// 右上: ルーン・持ち物・装備
 	{
 		const float x = SCREEN_WIDTH - 460.0f;
-		Panel(x, 40.0f, 420.0f, 150.0f, 1.0f);
+		Panel(x, 40.0f, 420.0f, 186.0f, 1.0f);
 		char buf[64];
 		// ルーンの結晶の印
 		float ix = x + 34.0f, iy = 74.0f;
@@ -1316,11 +1465,15 @@ void TownUI::DrawHud()
 		if (lv > 0) sprintf_s(plus, " +%d", lv);
 		sprintf_s(buf, "装備　%s%s　／　%s", Progress::GetEquippedInfo().name, plus, Progress::GetEquippedArmorInfo().name);
 		Hud::DrawTextColor(buf, x + 26.0f, 144.0f, 24.0f, 0, 0.85f, 0.82f, 0.78f, 1.0f, 2);
+		// 素材(鍛冶と依頼に使う)
+		sprintf_s(buf, "鉄 %d　牙 %d　樹皮 %d　星屑 %d", Progress::GetMaterial(Progress::MatIron), Progress::GetMaterial(Progress::MatFang),
+			Progress::GetMaterial(Progress::MatBark), Progress::GetMaterial(Progress::MatStardust));
+		Hud::DrawTextColor(buf, x + 26.0f, 180.0f, 22.0f, 0, 0.78f, 0.74f, 0.66f, 0.95f, 2);
 		// 称号(裏ボスを倒すと)
 		if (Progress::GetTitle())
 		{
 			sprintf_s(buf, "称号「%s」", Progress::GetTitle());
-			Hud::DrawTextColor(buf, x + 400.0f, 196.0f, 22.0f, 2, 0.75f, 0.85f, 1.0f, 0.9f, 2);
+			Hud::DrawTextColor(buf, x + 400.0f, 232.0f, 22.0f, 2, 0.75f, 0.85f, 1.0f, 0.9f, 2);
 		}
 	}
 
@@ -1329,8 +1482,8 @@ void TownUI::DrawHud()
 	{
 		Player* player = Manager::GetGameObject<Player>();
 		bool field = player && !player->IsTownMode();
-		const char* help = field ? "WASD 移動　マウス 視点　左クリック 攻撃　右クリック 強攻撃　Shift ガード　Space 回避　F 回復薬　E 調べる"
-			: "WASD 移動　マウス 視点　E 話す・調べる　Space 回避　ESC ポーズ";
+		const char* help = field ? "WASD 移動　マウス 視点　左クリック 攻撃　右クリック 強攻撃　Shift ガード　Space 回避　F 回復薬　E 調べる　M 地図"
+			: "WASD 移動　マウス 視点　E 話す・調べる　Space 回避　M 地図　ESC ポーズ";
 		Hud::DrawTextColor(help, SCREEN_WIDTH - 40.0f, SCREEN_HEIGHT - 52.0f, 22.0f, 2, 0.80f, 0.78f, 0.74f, 0.55f, 0);
 	}
 }
@@ -1356,7 +1509,7 @@ void TownUI::DrawHealth()
 void TownUI::DrawItemNotices()
 {
 	const float x = SCREEN_WIDTH - 460.0f;
-	float y = 214.0f;
+	float y = Progress::GetTitle() ? 268.0f : 244.0f;
 	for (const ItemNotice& n : s_ItemNotices)
 	{
 		if (n.timer <= 0.0f) continue;
@@ -1461,6 +1614,8 @@ void TownUI::DrawPrompt()
 	else if (n.role == TownMap::Role::SkillMaster) verb = "技を習う";
 	else if (n.role == TownMap::Role::Blacksmith) verb = "武器を鍛える";
 	else if (n.role == TownMap::Role::Inn) verb = "休む";
+	else if (n.role == TownMap::Role::QuestBoard) verb = "依頼を見る";
+	else if (n.role == TownMap::Role::MaterialShop) verb = "素材を見る";
 	else if (n.role == TownMap::Role::ItemShop && TownMap::GetCity() == 1) verb = "薬を買う";
 	else if (n.role == TownMap::Role::ItemShop) verb = "道具を見る";
 
@@ -1576,6 +1731,24 @@ void TownUI::DrawGearStats(float sy, float a) const
 		Hud::DrawTextColor(buf, kShopRightX + 610.0f, sy, 28.0f, 0, 1.0f, 0.95f, 0.88f, a, 2);
 		sprintf_s(buf, "鍛えた段階　+%d / +%d", lv, Progress::kMaxWeaponLevel);
 		Hud::DrawTextColor(buf, kShopRightX + 44.0f, sy + 56.0f, 28.0f, 0, 0.90f, 0.88f, 0.82f, a, 2);
+		if (lv < Progress::kMaxWeaponLevel)
+		{
+			// 必要な素材(持っている数 / 要る数)。足りない物は赤
+			Hud::DrawTextColor("必要な素材", kShopRightX + 44.0f, sy + 112.0f, 26.0f, 0, 0.80f, 0.76f, 0.70f, a, 2);
+			Progress::EnhanceNeed need = Progress::GetEnhanceNeed(index);
+			float x = kShopRightX + 210.0f, y = sy + 112.0f;
+			for (int i = 0; i < Progress::MaterialCount; i++)
+			{
+				if (need.need[i] <= 0) continue;
+				int have = Progress::GetMaterial(i);
+				sprintf_s(buf, "%s %d/%d", Progress::GetMaterialInfo(i).name, have, need.need[i]);
+				float w = Hud::MeasureText(buf, 26.0f, 2);
+				if (x + w > kShopRightX + kShopRightW - 30.0f) { x = kShopRightX + 210.0f; y += 40.0f; }
+				bool ok = have >= need.need[i] || s_DebugFree;
+				Hud::DrawTextColor(buf, x, y, 26.0f, 0, ok ? 0.70f : 0.95f, ok ? 0.95f : 0.50f, ok ? 0.70f : 0.45f, a, 2);
+				x += w + 28.0f;
+			}
+		}
 		return;
 	}
 	bar("攻撃力", sy, attack / 190.0f, 0.95f, 0.55f, 0.25f);
@@ -1625,6 +1798,13 @@ void TownUI::DrawShop()
 				else if (locked) tag = "入荷待ち";
 				affordable = w.owned || Progress::GetRunes() >= price;
 			}
+			else if (IsMaterialShop())
+			{
+				const Progress::MaterialInfo& mi = Progress::GetMaterialInfo(RowItem(i));
+				name = mi.name;
+				price = ShopPrice(mi.price);
+				affordable = Progress::GetRunes() >= price;
+			}
 			else
 			{
 				const Progress::ItemInfo& it = Progress::GetItemInfo(i);
@@ -1651,10 +1831,10 @@ void TownUI::DrawShop()
 			else Hud::DrawTextColor(buf, kShopLeftX + kShopLeftW - 56.0f, y + 10.0f, 28.0f, 2, 0.85f, 0.40f, 0.35f, a, 2);
 		}
 		if (tag) Hud::DrawTextColor(tag, kShopLeftX + 330.0f, y + 14.0f, 22.0f, 0, 0.95f, 0.75f, 0.40f, 0.9f * a, 2);
-		if (!exitRow && m_ShopType == 1 && !locked)
+		if (!exitRow && (m_ShopType == 1 || m_ShopType == 5) && !locked)
 		{
 			char buf[32];
-			sprintf_s(buf, "所持 %d", Progress::GetItemCount(i));
+			sprintf_s(buf, "所持 %d", m_ShopType == 5 ? Progress::GetMaterial(RowItem(i)) : Progress::GetItemCount(i));
 			Hud::DrawTextColor(buf, kShopLeftX + 330.0f, y + 14.0f, 22.0f, 0, 0.75f, 0.72f, 0.68f, 0.9f * a, 2);
 		}
 	}
@@ -1680,6 +1860,12 @@ void TownUI::DrawShop()
 			name = locked ? "？？？" : w.name;
 			desc = locked ? "まだ店に並んでいない。物語を進めると入荷する。" : w.desc;
 		}
+		else if (IsMaterialShop())
+		{
+			const Progress::MaterialInfo& mi = Progress::GetMaterialInfo(RowItem(m_ShopSel));
+			name = mi.name;
+			desc = mi.desc;
+		}
 		else
 		{
 			const Progress::ItemInfo& it = Progress::GetItemInfo(m_ShopSel);
@@ -1695,6 +1881,21 @@ void TownUI::DrawShop()
 		if (!locked && IsGearShop())
 		{
 			DrawGearStats(sy, a);
+			if (m_ShopType == 0 && Progress::CanSellWeapon(RowItem(m_ShopSel)))
+			{
+				char buf[64];
+				sprintf_s(buf, "売値　%d ルーン(X で売る)", Progress::GetWeaponInfo(RowItem(m_ShopSel)).price / 2);
+				Hud::DrawTextColor(buf, kShopRightX + 44.0f, sy + 112.0f, 28.0f, 0, 0.75f, 0.85f, 0.95f, a, 2);
+			}
+		}
+		else if (IsMaterialShop())
+		{
+			int m = RowItem(m_ShopSel);
+			char buf[64];
+			sprintf_s(buf, "所持数　%d / %d", Progress::GetMaterial(m), Progress::kMaxMaterial);
+			Hud::DrawTextColor(buf, kShopRightX + 44.0f, sy, 30.0f, 0, 0.90f, 0.88f, 0.82f, a, 2);
+			sprintf_s(buf, "売値　%d ルーン(X で1つ売る)", Progress::GetMaterialInfo(m).price / 2);
+			Hud::DrawTextColor(buf, kShopRightX + 44.0f, sy + 50.0f, 28.0f, 0, 0.75f, 0.85f, 0.95f, a, 2);
 		}
 		else if (!locked)
 		{
@@ -1713,9 +1914,11 @@ void TownUI::DrawShop()
 		Hud::DrawTextColor(m_ShopMessage, kShopRightX + 44.0f, my + 36.0f, 30.0f, 0, 0.95f, 0.92f, 0.86f, a, 2);
 	}
 
-	Hud::DrawTextColor(m_ShopType == 2 ? "W/S・マウス 選ぶ　　Enter・E・クリック 決定　　T 外見を切り替え　　Esc 店を出る"
-		: "W/S・マウス 選ぶ　　Enter・E・クリック 決定　　Esc 店を出る", SCREEN_WIDTH * 0.5f, SCREEN_HEIGHT - 120.0f, 22.0f, 1,
-		0.80f, 0.78f, 0.74f, 0.6f * a, 0);
+	const char* help = "W/S・マウス 選ぶ　　Enter・E・クリック 決定　　Esc 店を出る";
+	if (m_ShopType == 2) help = "W/S・マウス 選ぶ　　Enter・E・クリック 決定　　T 外見を切り替え　　Esc 店を出る";
+	else if (m_ShopType == 0) help = "W/S・マウス 選ぶ　　Enter・E・クリック 決定　　X 持っている武器を売る(半値)　　Esc 店を出る";
+	else if (m_ShopType == 5) help = "W/S・マウス 選ぶ　　Enter・E・クリック 1つ買う　　X 1つ売る(半値)　　Esc 店を出る";
+	Hud::DrawTextColor(help, SCREEN_WIDTH * 0.5f, SCREEN_HEIGHT - 120.0f, 22.0f, 1, 0.80f, 0.78f, 0.74f, 0.6f * a, 0);
 	if (m_ShopType == 2)
 	{
 		// 今の外見
@@ -1733,10 +1936,26 @@ void TownUI::DrawShop()
 		char q[128];
 		const char* yes = "はい";
 		const char* no = "いいえ";
-		if (IsGearShop())
+		if (m_Confirm == 4)
+		{
+			int w = RowItem(m_ShopSel);
+			sprintf_s(q, "%s を %d ルーンで売りますか？", Progress::GetWeaponInfo(w).name, Progress::GetWeaponInfo(w).price / 2);
+			yes = "売る"; no = "やめる";
+		}
+		else if (m_Confirm == 5)
+		{
+			const Progress::MaterialInfo& mi = Progress::GetMaterialInfo(RowItem(m_ShopSel));
+			sprintf_s(q, "%s を1つ %d ルーンで売りますか？", mi.name, mi.price / 2);
+		}
+		else if (IsMaterialShop())
+		{
+			const Progress::MaterialInfo& mi = Progress::GetMaterialInfo(RowItem(m_ShopSel));
+			sprintf_s(q, "%s を1つ %d ルーンで買いますか？", mi.name, ShopPrice(mi.price));
+		}
+		else if (IsGearShop())
 		{
 			Gear w = GetGear(m_ShopSel);
-			if (m_Confirm == 1) sprintf_s(q, (m_ShopType == 4) ? "%s を %d ルーンで鍛えますか？" : (m_ShopType == 3) ? "%s を %d ルーンで習いますか？" : "%s を %d ルーンで買いますか？", w.name, w.price);
+			if (m_Confirm == 1) sprintf_s(q, (m_ShopType == 4) ? "%s を %d ルーンと素材で鍛えますか？" : (m_ShopType == 3) ? "%s を %d ルーンで習いますか？" : "%s を %d ルーンで買いますか？", w.name, w.price);
 			else if (m_ShopType == 3) { sprintf_s(q, "%s を必殺技にしますか？", w.name); yes = "これにする"; no = (m_Confirm == 3) ? "あとで" : "やめる"; }
 			else { sprintf_s(q, "%s を装備しますか？", w.name); yes = "装備する"; no = (m_Confirm == 3) ? "あとで" : "やめる"; }
 		}
@@ -1842,15 +2061,28 @@ void TownUI::Draw()
 
 	DrawLabels();
 	DrawHud();
+	DrawQuestTracker();
 	DrawHealth();
 	DrawItemNotices();
 	DrawAreaTitle();
 	DrawPrompt();
 	DrawInteractPrompt();
 	DrawTalk();
+	// 地図: 歩いている間は右下に小さく / M で全体
+	{
+		Player* p = Manager::GetGameObject<Player>();
+		int place = World::GetHere();
+		if (p && WorldMap::HasMap(place))
+		{
+			if (m_Mode == Mode::Free) WorldMap::DrawMini(place, p->GetPosition(), p->GetYaw());
+			else if (m_Mode == Mode::Map) WorldMap::DrawFull(place, p->GetPosition(), p->GetYaw(), m_Time);
+		}
+	}
 	DrawShop();
+	DrawQuest();
 	DrawDepart();
 	DrawDebugStage();
+	DrawRunTimer();
 
 	// 中央の通知
 	if (m_NoticeTimer > 0.0f && m_Notice[0] != '\0')
@@ -1996,4 +2228,428 @@ bool TownUI::InteractSecret(int id)
 		return true;
 	}
 	return false;
+}
+
+// ===========================================================================
+// 素材の採れる場所・依頼の宝(追加改修・最終強化指示書 4-2章・4-3章)
+// ===========================================================================
+bool TownUI::InteractGather(int index)
+{
+	const PropLayout* layout = FieldMap::GetActiveLayout();
+	if (!layout) return false;
+	const PropLayout::Interact& it = layout->GetInteracts()[index];
+	const int id = it.id;
+	static Line lines[3];
+	static char textBuf[2][128];
+	EffectManager* effects = EffectManager::Get();
+	Vector3 at(it.position.x, it.position.y + 0.6f, it.position.z);
+
+	if (id == Loot::TreasureId)
+	{
+		// 依頼「草原に眠る宝」: 二本の枯れ木の間を掘る
+		if (Quest::GetState(Quest::Treasure) != Progress::QuestActive || Progress::IsLooted(id)) return true;
+		Progress::MarkLooted(id);
+		Quest::OnTreasureFound();
+		Progress::AddRunes(300);
+		PushItemNotice("ルーン +300");
+		if (Progress::GetItemCount(Progress::HiPotion) < Progress::kMaxItems)
+		{
+			Progress::AddItem(Progress::HiPotion, 1);
+			PushItemNotice("上級回復薬 ×1");
+		}
+		lines[0] = { "柔らかい土", "土を掘り返すと、鉄の帯を巻いた小さな木箱が出てきた。" };
+		lines[1] = { "柔らかい土", "中には、ルーンの詰まった革袋と上級回復薬。……依頼所へ報告しよう。" };
+		BeginLines(lines, 2, After::None);
+		if (effects)
+		{
+			effects->SpawnDust(Vector3(it.position.x, 0.0f, it.position.z), 10, 0.8f);
+			effects->SpawnColoredFlash(at, 1.6f, XMFLOAT3(1.0f, 0.85f, 0.45f), 0.5f);
+		}
+		BattleSound::PlayGlobal(BattleSe::Impact, 1.6f, 0.5f);
+		return true;
+	}
+	if (!Loot::IsGatherPoint(id)) return false;
+	if (Loot::IsGathered(id)) return true;
+	if (AnyGoblinFighting())
+	{
+		// 戦っている最中は採れない(採っている間に殴られないように)
+		ShowNotice("敵に狙われている。先に追い払おう", 2.0f);
+		PlaySoundNg();
+		return true;
+	}
+	Loot::MarkGathered(id);
+	int mat = Loot::GatherMaterial(id);
+	int count = (mat == Progress::MatIron) ? 1 + rand() % 2 : 1;
+	if (mat == Progress::MatStardust && rand() % 100 < 30) count = 2;
+	Progress::AddMaterial(mat, count);
+	sprintf_s(textBuf[0], "%s ×%d", Progress::GetMaterialInfo(mat).name, count);
+	PushItemNotice(textBuf[0]);
+	const char* verb = (mat == Progress::MatIron) ? "%sを掘り出した" : (mat == Progress::MatBark) ? "%sをはがした" : "%sを拾った";
+	sprintf_s(textBuf[1], verb, Progress::GetMaterialInfo(mat).name);
+	ShowNotice(textBuf[1], 1.8f);
+	if (effects)
+	{
+		XMFLOAT4 col = (mat == Progress::MatIron) ? XMFLOAT4(0.45f, 0.40f, 0.38f, 1.0f)
+			: (mat == Progress::MatBark) ? XMFLOAT4(0.90f, 0.88f, 0.78f, 1.0f) : XMFLOAT4(0.55f, 0.80f, 1.0f, 1.0f);
+		XMFLOAT3 glow = (mat == Progress::MatStardust) ? XMFLOAT3(0.3f, 0.5f, 0.8f) : XMFLOAT3(0.0f, 0.0f, 0.0f);
+		effects->SpawnColoredDebris(at, 10, 0.7f, col, glow, 1.0f);
+		if (mat == Progress::MatIron) effects->SpawnSparks(at, Vector3(0.0f, 1.0f, 0.0f), 10, SparkStyle::Normal, 0.6f);
+	}
+	if (mat == Progress::MatIron) BattleSound::PlayGlobal(BattleSe::Guard, RandomRange(0.9f, 1.0f), 0.6f);
+	else if (mat == Progress::MatBark) BattleSound::PlayGlobal(BattleSe::Dodge, 0.8f, 0.5f);
+	else BattleSound::PlayGlobal(BattleSe::Ultimate, 1.8f, 0.35f);
+	return true;
+}
+
+// ===========================================================================
+// 依頼「森の駆け抜け」: 森の北の入口から封印の門まで
+// ===========================================================================
+void TownUI::UpdateRunQuest()
+{
+	Player* player = Manager::GetGameObject<Player>();
+	if (!player || player->IsDead()) return;
+	int ev = Quest::UpdateRun(1.0f / 60.0f, World::GetHere(), player->GetPosition());
+	char buf[96];
+	switch (ev)
+	{
+	case Quest::RunStarted:
+		sprintf_s(buf, "森の駆け抜け　開始！　封印の門まで %d 秒", (int)Quest::kRunLimit);
+		ShowNotice(buf, 1.8f);
+		BattleSound::PlayGlobal(BattleSe::Impact, 1.4f, 0.4f);
+		break;
+	case Quest::RunCleared:
+		sprintf_s(buf, "森の駆け抜け　達成！　記録 %.1f 秒", Quest::GetRunTime());
+		ShowNotice(buf, 3.0f);
+		PushItemNotice("依頼達成「森の駆け抜け」");
+		PlaySoundOk();
+		break;
+	case Quest::RunFailed:
+		ShowNotice("時間切れ……　森に入り直せば、もう一度挑める", 3.0f);
+		PlaySoundNg();
+		break;
+	default:
+		break;
+	}
+}
+
+void TownUI::DrawRunTimer()
+{
+	if (!Quest::IsRunning()) return;
+	float t = Quest::GetRunTime();
+	float left = Quest::kRunLimit - t;
+	char buf[48];
+	sprintf_s(buf, "%.1f", left < 0.0f ? 0.0f : left);
+	const float cx = SCREEN_WIDTH * 0.5f, y = 320.0f;
+	Hud::DrawFilledRect(cx - 150.0f, y - 8.0f, 300.0f, 96.0f, 0.03f, 0.03f, 0.04f, 0.65f);
+	Hud::DrawTextColor("森の駆け抜け　残り", cx, y, 22.0f, 1, 0.85f, 0.80f, 0.70f, 0.9f, 2);
+	bool hurry = left < 10.0f;
+	float pulse = hurry ? 0.75f + 0.25f * sinf(m_Time * 10.0f) : 1.0f;
+	Hud::DrawTextColor(buf, cx, y + 30.0f, 46.0f, 1, 1.0f, hurry ? 0.45f * pulse : 0.92f, hurry ? 0.35f * pulse : 0.80f, 1.0f, 2);
+}
+
+// 受けている依頼(左上の目的の下)。進み具合を小さく出す
+void TownUI::DrawQuestTracker()
+{
+	if (m_Mode != Mode::Free) return;
+	int shown = 0;
+	char buf[160], prog[96];
+	float y = 150.0f;
+	for (int q = 0; q < Quest::Count && shown < 3; q++)
+	{
+		int s = Quest::GetState(q);
+		if (s != Progress::QuestActive && s != Progress::QuestCleared) continue;
+		Quest::GetProgressText(q, prog, sizeof(prog));
+		sprintf_s(buf, "%s　%s", Quest::Get(q).name, prog);
+		float w = Hud::MeasureText(buf, 22.0f, 2);
+		bool done = Quest::CanReport(q);
+		Hud::DrawFilledRect(40.0f, y, w + 60.0f, 34.0f, 0.03f, 0.03f, 0.04f, 0.6f);
+		Hud::DrawFilledRect(40.0f, y, 5.0f, 34.0f, done ? 0.45f : 0.85f, done ? 0.95f : 0.65f, done ? 0.55f : 0.30f, 0.9f);
+		Hud::DrawTextColor(buf, 62.0f, y + 5.0f, 22.0f, 0, done ? 0.70f : 0.92f, done ? 1.0f : 0.88f, done ? 0.75f : 0.80f, 0.95f, 2);
+		y += 40.0f;
+		shown++;
+	}
+}
+
+// ===========================================================================
+// 依頼所の掲示板(受付リナ)
+// ===========================================================================
+namespace
+{
+	// 文を枠の幅で折り返して描く(「。」の後ろでも改行する)。描いた行数を返す
+	int DrawWrapped(const char* text, float x, float y, float size, float maxWidth, float lineH, int maxLines,
+		float r, float g, float b, float a)
+	{
+		char line[256];
+		size_t len = 0;
+		int lines = 0;
+		const unsigned char* p = (const unsigned char*)text;
+		auto flush = [&]()
+		{
+			line[len] = '\0';
+			if (len > 0 && lines < maxLines) Hud::DrawTextColor(line, x, y + lines * lineH, size, 0, r, g, b, a, 2);
+			lines++;
+			len = 0;
+		};
+		while (*p && lines < maxLines)
+		{
+			size_t n = (IsLead(*p) && p[1]) ? 2 : 1;
+			if (len + n >= sizeof(line) - 1) flush();
+			memcpy(line + len, p, n);
+			line[len + n] = '\0';
+			if (len > 0 && Hud::MeasureText(line, size, 2) > maxWidth && !NoLineHead(p))
+			{
+				flush();
+				memcpy(line, p, n);
+			}
+			len += n;
+			bool period = (n == 2 && p[0] == 0x81 && p[1] == 0x42);   // 「。」
+			p += n;
+			if (period && *p) flush();
+		}
+		if (len > 0) flush();
+		return lines;
+	}
+}
+
+void TownUI::OpenQuestBoard()
+{
+	m_QuestSel = 0;
+	m_QuestMessage = (Quest::CountReportable() > 0) ? kQuestGreetingReport : kQuestGreeting;
+	// 報告できる依頼があれば、そこを選んでおく
+	for (int q = 0; q < Quest::Count; q++) if (Quest::CanReport(q)) { m_QuestSel = q; break; }
+	SetMode(Mode::Quest);
+}
+
+void TownUI::QuestSelect()
+{
+	if (m_QuestSel >= Quest::Count)
+	{
+		SetMode(Mode::Free);
+		return;
+	}
+	int q = m_QuestSel;
+	int s = Quest::GetState(q);
+	if (!Quest::IsUnlocked(q))
+	{
+		m_QuestMessage = "それはまだ、あなたには頼めないの。もう少し名を上げてからね。";
+		PlaySoundNg();
+		return;
+	}
+	if (Quest::CanReport(q))
+	{
+		Quest::Report(q);
+		static char msg[128];
+		sprintf_s(msg, "おつかれさま！「%s」の報酬よ、受け取って。", Quest::Get(q).name);
+		m_QuestMessage = msg;
+		PlaySoundOk();
+		BattleSound::PlayGlobal(BattleSe::Ultimate, 1.6f, 0.4f);
+		return;
+	}
+	if (s == Progress::QuestNone)
+	{
+		Quest::Accept(q);
+		static char note[96];
+		sprintf_s(note, "依頼を受けた「%s」", Quest::Get(q).name);
+		PushItemNotice(note);
+		m_QuestMessage = Quest::CanReport(q) ? "あら、もう片付けてあるじゃない！ そのまま報告できるわよ。" : "受注したわ！ 無理はしないでね。";
+		PlaySoundOk();
+		return;
+	}
+	if (s == Progress::QuestDone)
+	{
+		m_QuestMessage = "その依頼はもう片付いたわ。本当にありがとう！";
+		PlaySoundNg();
+		return;
+	}
+	m_QuestMessage = (q == Quest::IronDelivery || q == Quest::HerbHelp) ? "素材がそろったら、また声をかけて。" : "まだ途中みたいね。終わったら報告に来て。";
+	PlaySoundNg();
+}
+
+void TownUI::UpdateQuest()
+{
+	MenuSound* menuSound = Manager::GetGameObject<MenuSound>();
+	if (m_ModeTime < 0.1f) return;
+	int mx = Input::GetMouseX();
+	int my = Input::GetMouseY();
+	bool mouseMoved = (abs(mx - m_LastMouseX) > 2 || abs(my - m_LastMouseY) > 2);
+	m_LastMouseX = mx;
+	m_LastMouseY = my;
+	bool click = Input::GetMouseLeftTrigger();
+	const int count = Quest::Count + 1;   // 依頼 + 「閉じる」
+	for (int i = 0; i < count; i++)
+	{
+		float y = kRowY0 + kRowH * i;
+		bool over = mx >= kShopLeftX && mx <= kShopLeftX + kShopLeftW && my >= y - 8 && my <= y + kRowH - 14;
+		if (over && mouseMoved && m_QuestSel != i) { m_QuestSel = i; if (menuSound) menuSound->PlayMove(); }
+		if (over && click)
+		{
+			m_QuestSel = i;
+			if (menuSound) menuSound->PlayConfirm();
+			QuestSelect();
+			return;
+		}
+	}
+	if (Input::GetKeyTrigger('W') || Input::GetKeyTrigger(VK_UP)) { m_QuestSel = (m_QuestSel + count - 1) % count; if (menuSound) menuSound->PlayMove(); }
+	if (Input::GetKeyTrigger('S') || Input::GetKeyTrigger(VK_DOWN)) { m_QuestSel = (m_QuestSel + 1) % count; if (menuSound) menuSound->PlayMove(); }
+	if (Input::GetKeyTrigger(VK_ESCAPE) || Input::GetKeyTrigger('Q') || Input::GetKeyTrigger(VK_BACK))
+	{
+		SetMode(Mode::Free);
+		return;
+	}
+	if (ConfirmPressed())
+	{
+		if (menuSound) menuSound->PlayConfirm();
+		QuestSelect();
+	}
+}
+
+void TownUI::DrawQuest()
+{
+	if (m_Mode != Mode::Quest) return;
+	float a = Smooth(m_ModeTime / 0.2f);
+	Hud::DrawFullScreenTint(0.0f, 0.0f, 0.0f, 0.45f * a);
+
+	// ---- 左: 依頼の一覧 ----
+	Panel(kShopLeftX, kShopTopY, kShopLeftW, kShopH, a);
+	Hud::DrawTextColor("依頼所", kShopLeftX + 40.0f, kShopTopY + 28.0f, 48.0f, 0, 1.0f, 0.90f, 0.75f, a, 2);
+	Hud::DrawTextColor(kQuestKeeper, kShopLeftX + 220.0f, kShopTopY + 50.0f, 24.0f, 0, 0.75f, 0.70f, 0.62f, a, 2);
+	{
+		char buf[48];
+		int done = 0;
+		for (int q = 0; q < Quest::Count; q++) if (Quest::GetState(q) == Progress::QuestDone) done++;
+		sprintf_s(buf, "達成 %d / %d", done, (int)Quest::Count);
+		Hud::DrawTextColor(buf, kShopLeftX + kShopLeftW - 40.0f, kShopTopY + 50.0f, 24.0f, 2, 0.75f, 0.85f, 0.95f, a, 2);
+	}
+	Hud::DrawLine(kShopLeftX + 30.0f, kShopTopY + 118.0f, kShopLeftX + kShopLeftW - 30.0f, kShopTopY + 118.0f, 1.0f, 0.55f, 0.42f, 0.26f, 0.7f * a);
+
+	const int count = Quest::Count + 1;
+	for (int i = 0; i < count; i++)
+	{
+		float y = kRowY0 + kRowH * i;
+		bool sel = (i == m_QuestSel);
+		if (sel) Hud::DrawFilledRect(kShopLeftX + 24.0f, y - 8.0f, kShopLeftW - 48.0f, kRowH - 14.0f, 0.32f, 0.09f, 0.06f, 0.85f * a);
+		if (sel) Hud::DrawFilledRect(kShopLeftX + 24.0f, y - 8.0f, 4.0f, kRowH - 14.0f, 0.95f, 0.45f, 0.20f, a);
+		if (i == count - 1)
+		{
+			Hud::DrawTextColor("閉じる", kShopLeftX + 56.0f, y + 6.0f, 34.0f, 0, 0.96f, 0.92f, 0.86f, a, 2);
+			continue;
+		}
+		const Quest::Info& info = Quest::Get(i);
+		bool unlocked = Quest::IsUnlocked(i);
+		int s = Quest::GetState(i);
+		// 種類の札
+		float tw = Hud::MeasureText(info.type, 22.0f, 2);
+		Hud::DrawFilledRect(kShopLeftX + 52.0f, y + 6.0f, tw + 20.0f, 34.0f, 0.22f, 0.16f, 0.10f, 0.9f * a);
+		Hud::DrawTextColor(info.type, kShopLeftX + 62.0f, y + 11.0f, 22.0f, 0, 0.95f, 0.80f, 0.50f, a, 2);
+		float dim = (!unlocked || s == Progress::QuestDone) ? 0.45f : 1.0f;
+		Hud::DrawTextColor(unlocked ? info.name : "？？？", kShopLeftX + 150.0f, y + 6.0f, 32.0f, 0, 0.96f * dim, 0.92f * dim, 0.86f * dim, a, 2);
+		const char* tag = !unlocked ? "まだ受けられない" : Quest::CanReport(i) ? "報告できる" : (s == Progress::QuestActive) ? "受注中" : (s == Progress::QuestDone) ? "完了" : "";
+		if (tag[0])
+		{
+			bool good = Quest::CanReport(i);
+			Hud::DrawTextColor(tag, kShopLeftX + kShopLeftW - 56.0f, y + 12.0f, 24.0f, 2, good ? 0.55f : 0.95f, good ? 1.0f : 0.75f, good ? 0.60f : 0.40f, 0.95f * a, 2);
+		}
+	}
+
+	// ---- 右: 依頼の中身 ----
+	Panel(kShopRightX, kShopTopY, kShopRightW, kShopH, a);
+	if (m_QuestSel < Quest::Count)
+	{
+		int q = m_QuestSel;
+		const Quest::Info& info = Quest::Get(q);
+		bool unlocked = Quest::IsUnlocked(q);
+		Hud::DrawTextColor(unlocked ? info.name : "？？？", kShopRightX + 44.0f, kShopTopY + 34.0f, 48.0f, 0, 1.0f, 0.94f, 0.84f, a, 2);
+		char buf[160];
+		sprintf_s(buf, "依頼主　%s", unlocked ? info.client : "？？？");
+		Hud::DrawTextColor(buf, kShopRightX + 44.0f, kShopTopY + 104.0f, 24.0f, 0, 0.80f, 0.70f, 0.55f, a, 2);
+		const char* desc = unlocked ? info.desc : "まだ掲示板に貼られていない。物語を進めると受けられるようになる。";
+		DrawWrapped(desc, kShopRightX + 44.0f, kShopTopY + 150.0f, 27.0f, kShopRightW - 90.0f, 40.0f, 5, 0.88f, 0.85f, 0.80f, a);
+		if (unlocked)
+		{
+			float sy = kShopTopY + 370.0f;
+			Hud::DrawLine(kShopRightX + 30.0f, sy - 14.0f, kShopRightX + kShopRightW - 30.0f, sy - 14.0f, 1.0f, 0.45f, 0.35f, 0.22f, 0.5f * a);
+			char prog[96];
+			Quest::GetProgressText(q, prog, sizeof(prog));
+			sprintf_s(buf, "進み具合　%s", prog);
+			Hud::DrawTextColor(buf, kShopRightX + 44.0f, sy, 28.0f, 0, 0.90f, 0.88f, 0.82f, a, 2);
+			// 報酬
+			char reward[128];
+			if (q == Quest::Treasure) sprintf_s(reward, "報酬　宝の中身 ＋ %d ルーン", info.runes);
+			else sprintf_s(reward, "報酬　%d ルーン", info.runes);
+			if (info.potions > 0) { sprintf_s(buf, "　回復薬 ×%d", info.potions); strcat_s(reward, buf); }
+			if (info.hiPotions > 0) { sprintf_s(buf, "　上級回復薬 ×%d", info.hiPotions); strcat_s(reward, buf); }
+			Hud::DrawTextColor(reward, kShopRightX + 44.0f, sy + 50.0f, 28.0f, 0, 0.70f, 0.88f, 1.0f, a, 2);
+			const char* act = Quest::CanReport(q) ? "E・クリック　報告する" : (Quest::GetState(q) == Progress::QuestNone) ? "E・クリック　受ける" : nullptr;
+			if (act) Hud::DrawTextColor(act, kShopRightX + 44.0f, sy + 110.0f, 30.0f, 0, 1.0f, 0.85f, 0.45f, (0.75f + 0.25f * sinf(m_Time * 4.0f)) * a, 2);
+		}
+	}
+	if (m_QuestMessage)
+	{
+		float my = kShopTopY + kShopH - 150.0f;
+		Hud::DrawLine(kShopRightX + 30.0f, my - 20.0f, kShopRightX + kShopRightW - 30.0f, my - 20.0f, 1.0f, 0.55f, 0.42f, 0.26f, 0.6f * a);
+		Hud::DrawTextColor(kQuestKeeper, kShopRightX + 44.0f, my, 22.0f, 0, 0.95f, 0.60f, 0.35f, a, 2);
+		DrawWrapped(m_QuestMessage, kShopRightX + 44.0f, my + 36.0f, 28.0f, kShopRightW - 90.0f, 38.0f, 2, 0.95f, 0.92f, 0.86f, a);
+	}
+	Hud::DrawTextColor("W/S・マウス 選ぶ　　Enter・E・クリック 受ける・報告する　　Esc 閉じる", SCREEN_WIDTH * 0.5f, SCREEN_HEIGHT - 120.0f, 22.0f, 1,
+		0.80f, 0.78f, 0.74f, 0.6f * a, 0);
+}
+
+// ===========================================================================
+// 森のギミック(追加改修・最終強化指示書 4-1章)
+//   50 倒木: 押すと根元を軸に回って、すき間が開く(奥に古いレバー)
+//   51 壊れた橋: 鉄鉱石2つで釘を作って直す(東の沢の奥へ渡れる)
+//   52 古いレバー: 引くと、森の西の岩壁の岩戸(53)が沈んで隠し洞窟が開く
+// ===========================================================================
+bool TownUI::InteractGimmick(int id)
+{
+	if (id < 50 || id > 53) return false;
+	static Line lines[3];
+	static char textBuf[128];
+	MenuSound* menuSound = Manager::GetGameObject<MenuSound>();
+	if (AnyGoblinFighting() && id != 53)
+	{
+		ShowNotice("敵に狙われている。先に追い払おう", 2.0f);
+		PlaySoundNg();
+		return true;
+	}
+	switch (id)
+	{
+	case 50:
+		if (Progress::IsLooted(50)) return true;
+		Progress::MarkLooted(50);
+		FieldMap::StartGimmick(50);
+		ShowNotice("倒木を押しのけた。奥に何かある……", 2.2f);
+		return true;
+	case 51:
+		if (Progress::IsLooted(51)) return true;
+		if (Progress::GetMaterial(Progress::MatIron) < 2)
+		{
+			lines[0] = { "壊れた橋", "真ん中の板が外れて、川を渡れない。板そのものは岸に残っている。" };
+			sprintf_s(textBuf, "鉄鉱石が2つあれば、釘を作って直せそうだ。(持っている鉄鉱石 %d)", Progress::GetMaterial(Progress::MatIron));
+			lines[1] = { "壊れた橋", textBuf };
+			BeginLines(lines, 2, After::None);
+			if (menuSound) menuSound->PlayConfirm();
+			return true;
+		}
+		Progress::SpendMaterial(Progress::MatIron, 2);
+		Progress::MarkLooted(51);
+		FieldMap::StartGimmick(51);
+		PushItemNotice("鉄鉱石 ×2 を使った");
+		lines[0] = { "壊れた橋", "鉄鉱石を石で叩いて釘にし、岸に残っていた板を打ちつけた。" };
+		lines[1] = { "壊れた橋", "……これで向こう岸へ渡れる。沢の奥に、何かが光って見える。" };
+		BeginLines(lines, 2, After::None);
+		PlaySoundOk();
+		return true;
+	case 52:
+		if (Progress::IsLooted(52)) return true;
+		Progress::MarkLooted(52);
+		FieldMap::StartGimmick(52);
+		lines[0] = { "古いレバー", "錆びたレバーを力いっぱい引いた。" };
+		lines[1] = { "古いレバー", "……ゴゴゴ、と西の岩壁の方で、重い石の動く音がした。" };
+		BeginLines(lines, 2, After::None);
+		BattleSound::PlayGlobal(BattleSe::Guard, 0.55f, 0.7f);
+		return true;
+	default:
+		return false;   // 53 岩戸: 閉じている間は「調べる」で文章を出す(ふつうの見る物と同じ)
+	}
 }

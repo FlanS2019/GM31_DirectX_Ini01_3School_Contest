@@ -78,6 +78,17 @@ private:
 	bool m_GlintDone = false;
 	std::vector<Stone> m_Stones;
 
+	// 見回り(持ち場と、その先の点を行き来する) / 待ち伏せ(茂みに隠れていて、近づくと飛び出す)
+	bool m_Patrol = false;
+	Vector3 m_PatrolB{ 0, 0, 0 };
+	int m_PatrolLeg = 0;
+	bool m_Hidden = false;
+	float m_LeapTime = -1.0f;      // 飛び出し中の時間(-1 = 飛んでいない)
+	float m_LeapY = 0.0f;
+	Vector3 m_LeapFrom{ 0, 0, 0 };
+	Vector3 m_LeapTo{ 0, 0, 0 };
+	void UpdateHidden();
+
 	static int s_NextHitId;
 
 	void ChangeState(State state);
@@ -112,7 +123,12 @@ public:
 	// プレイヤーの攻撃を受ける(同じ攻撃IDは1回だけ)
 	bool TakeHit(const HitInfo& hit);
 	bool IsAlive() const { return m_State != State::Dead; }
-	bool CanBeHit() const { return m_State != State::Dead; }
+	bool CanBeHit() const { return m_State != State::Dead && !m_Hidden; }
+	// 見回り: 持ち場から向き(yaw)の方へ distance だけ先の点と行き来する
+	void SetPatrol(float distance);
+	// 待ち伏せ: 茂み(配置ファイルで置く)の中に隠れて、近づいたら飛び出す
+	void SetAmbush();
+	bool IsHidden() const { return m_Hidden; }
 	bool IsFighting() const { return m_State != State::Idle && m_State != State::Wander && m_State != State::Return && m_State != State::Dead; }
 	void GetHurtCapsule(Vector3& outA, Vector3& outB, float& outRadius) const;
 	XMFLOAT3 GetChestPosition() const { return m_Model.GetChestPosition(); }

@@ -147,6 +147,10 @@
     <ClCompile Include="areaSound.cpp" />
     <ClCompile Include="loadingScreen.cpp" />
     <ClCompile Include="rift.cpp" />
+    <ClCompile Include="breakable.cpp" />
+    <ClCompile Include="quest.cpp" />
+    <ClCompile Include="dayNight.cpp" />
+    <ClCompile Include="worldMap.cpp" />
     <ClCompile Include="save.cpp" />
     <ClCompile Include="city.cpp" />
     <ClCompile Include="propModel.cpp" />
@@ -205,6 +209,10 @@
     <ClInclude Include="areaSound.h" />
     <ClInclude Include="loadingScreen.h" />
     <ClInclude Include="rift.h" />
+    <ClInclude Include="breakable.h" />
+    <ClInclude Include="quest.h" />
+    <ClInclude Include="dayNight.h" />
+    <ClInclude Include="worldMap.h" />
     <ClInclude Include="save.h" />
     <ClInclude Include="city.h" />
     <ClInclude Include="propModel.h" />

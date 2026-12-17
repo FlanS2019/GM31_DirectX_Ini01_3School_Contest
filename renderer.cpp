@@ -645,6 +645,11 @@ void Renderer::SetWorldMatrix(XMMATRIX WorldMatrix)
 	SetUVTiling(1.0f, 1.0f);
 }
 
+void Renderer::SetWorldMatrixTransposed(const XMFLOAT4X4& transposed)
+{
+	m_DeviceContext->UpdateSubresource(m_WorldBuffer, 0, NULL, &transposed, 0, 0);
+}
+
 void Renderer::SetViewMatrix(XMMATRIX ViewMatrix)
 {
 	XMFLOAT4X4 viewf;

@@ -11,6 +11,7 @@
 #include "fieldMap.h"
 #include "townUI.h"
 #include "progress.h"
+#include "dayNight.h"
 #include <cmath>
 
 using namespace Combat;
@@ -41,6 +42,14 @@ namespace
 		{ 4, true,  { { 29.0f, -2.8f }, { 36.4f, -2.8f }, { 36.4f, 2.8f }, { 29.0f, 2.8f } } },   // 7 東門の前
 	};
 	const int kCityPathCount = (int)(sizeof(kCityPaths) / sizeof(kCityPaths[0]));
+	// ---- 最後の町を歩く人の道 ----
+	const WalkPath kTownPaths[] =
+	{
+		{ 4, true,  { { -6.0f, -5.2f }, { 6.0f, -5.2f }, { 6.0f, 9.4f }, { -6.0f, 9.4f } } },   // 0 噴水の広場のまわり
+		{ 2, false, { { 1.2f, -7.0f }, { 1.2f, -21.0f } } },                                   // 1 南門への大通り
+		{ 2, false, { { -9.0f, -7.6f }, { 9.0f, -7.6f } } },                                   // 2 広場の南の横道
+	};
+	const int kTownPathCount = (int)(sizeof(kTownPaths) / sizeof(kTownPaths[0]));
 
 	float SegLen(const WalkPath& p, int i)
 	{
@@ -86,12 +95,12 @@ namespace
 	}
 
 	// 歩く人: 道に沿って進み、坂や橋では地面の高さに合わせる。手足を振って歩く
-	void WalkStep(TownMap::Npc& n, float dt, float time)
+	void WalkStep(TownMap::Npc& n, float dt, float time, const WalkPath* paths, int pathCount)
 	{
-		if (n.walkPath < 0 || n.walkPath >= kCityPathCount) return;
+		if (n.walkPath < 0 || n.walkPath >= pathCount) return;
 		n.walkPos += n.walkSpeed * dt;
 		float x, z, dx, dz;
-		PathPoint(kCityPaths[n.walkPath], n.walkPos, x, z, dx, dz);
+		PathPoint(paths[n.walkPath], n.walkPos, x, z, dx, dz);
 		n.position = Vector3(x, Player::GroundAt(x, z), z);
 		float target = atan2f(dx, dz);
 		float diff = target - n.yaw;
@@ -291,6 +300,53 @@ void TownMap::BuildNpcs()
 			XMFLOAT4(0.30f, 0.20f, 0.12f, 1.0f), XMFLOAT4(0.85f, 0.85f, 0.80f, 1.0f));
 		add("町の女性 セラ", Role::Villager, 2, Vector3(7.4f, 0.0f, 7.6f), -2.4f, 0.95f, s, Vector3(6.6f, 0.0f, 6.8f), 1.8f, false);
 	}
+	AddTownWalkers();
+}
+
+// 最後の町を行き来する人たち(話しかけられない)。都市より少なめ
+void TownMap::AddTownWalkers()
+{
+	static const XMFLOAT4 kTorso[] =
+	{
+		XMFLOAT4(0.50f, 0.36f, 0.24f, 1.0f), XMFLOAT4(0.32f, 0.40f, 0.30f, 1.0f), XMFLOAT4(0.55f, 0.30f, 0.26f, 1.0f),
+		XMFLOAT4(0.38f, 0.36f, 0.48f, 1.0f), XMFLOAT4(0.62f, 0.56f, 0.40f, 1.0f),
+	};
+	static const XMFLOAT4 kHair[] =
+	{
+		XMFLOAT4(0.18f, 0.12f, 0.08f, 1.0f), XMFLOAT4(0.60f, 0.60f, 0.62f, 1.0f), XMFLOAT4(0.50f, 0.30f, 0.14f, 1.0f),
+	};
+	struct W { int path; float pos; float speed; float scale; };
+	static const W kWalkers[] =
+	{
+		{ 0, 0.0f, 1.05f, 0.98f }, { 0, 17.0f, 0.95f, 0.72f }, { 0, 34.0f, 1.15f, 1.02f },
+		{ 1, 0.0f, 1.00f, 0.95f }, { 1, 9.0f, 0.90f, 1.0f },
+		{ 2, 0.0f, 1.10f, 0.96f }, { 2, 11.0f, 0.85f, 0.94f },
+	};
+	int k = 0;
+	for (const W& w : kWalkers)
+	{
+		Npc n;
+		n.name = "町の人";
+		n.role = Role::Villager;
+		n.talkId = 0;
+		n.position = Vector3(0.0f, 0.0f, 0.0f);
+		n.baseYaw = 0.0f;
+		n.yaw = 0.0f;
+		n.scale = w.scale;
+		n.talkPoint = Vector3(0.0f, -100.0f, 0.0f);
+		n.talkRadius = 0.0f;   // 話しかけられない
+		n.drawWeapon = false;
+		n.model.SetStyle(VillagerStyle(kTorso[k % 5], XMFLOAT4(0.24f, 0.22f, 0.20f, 1.0f), kHair[(k * 2 + 1) % 3], kTorso[(k + 2) % 5]));
+		n.phase = RandomRange(0.0f, XM_2PI);
+		n.walkPath = w.path;
+		n.walkPos = w.pos;
+		n.walkSpeed = w.speed;
+		float x, z, dx, dz;
+		PathPoint(kTownPaths[w.path], w.pos, x, z, dx, dz);
+		n.yaw = atan2f(dx, dz);
+		m_Npcs.push_back(n);
+		k++;
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -302,11 +358,22 @@ void TownMap::Update()
 	Player* player = Manager::GetGameObject<Player>();
 	Vector3 pp = player ? player->GetPosition() : Vector3(0.0f, 0.0f, 0.0f);
 
+	// 夜は町を歩く人の半分ほどが家に帰る(プレイヤーから離れている時に消えたり現れたりする)
+	bool night = DayNight::NightFactor() > 0.6f;
+	int walker = 0;
 	for (Npc& n : m_Npcs)
 	{
 		if (n.walkPath >= 0)
 		{
-			WalkStep(n, dt, m_Time);
+			if (s_City == 1) WalkStep(n, dt, m_Time, kCityPaths, kCityPathCount);
+			else WalkStep(n, dt, m_Time, kTownPaths, kTownPathCount);
+			bool want = night && (walker % 2 == 1);
+			if (want != n.hidden)
+			{
+				float dx = n.position.x - pp.x, dz = n.position.z - pp.z;
+				if (dx * dx + dz * dz > 24.0f * 24.0f || m_Time < 0.1f) n.hidden = want;
+			}
+			walker++;
 			continue;
 		}
 		// 近くに来たら、その人の方を向く(遠ざかると元の向きへ)
@@ -461,9 +528,18 @@ void TownMap::Draw()
 	m_Layout.Draw(eye, forward);
 	if (s_City == 0) DrawShopGoods();
 	FieldMap::DrawChests(m_Layout, m_Time);
+	FieldMap::DrawSecretFx(m_Layout, m_Time);   // 草原の鉄の鉱脈・依頼の宝の光
 
-	// 町の人
-	for (const Npc& n : m_Npcs) n.model.Draw(XMFLOAT3(0.0f, 0.0f, 0.0f), n.drawWeapon);
+	// 町の人(夜に家へ帰った人は描かない。軽量化: 遠い人・カメラの後ろの人も描かない)
+	for (const Npc& n : m_Npcs)
+	{
+		if (n.hidden) continue;
+		float dx = n.position.x - eye.x, dz = n.position.z - eye.z;
+		float d2 = dx * dx + dz * dz;
+		if (d2 > 75.0f * 75.0f) continue;
+		if (d2 > 9.0f && dx * forward.x + dz * forward.z < -3.0f) continue;
+		n.model.Draw(XMFLOAT3(0.0f, 0.0f, 0.0f), n.drawWeapon);
+	}
 
 	// 炎(街灯・松明・火床)と噴水の水しぶき: 不透明な物を全部描いてから重ねる
 	FireFx::Begin();
@@ -495,6 +571,8 @@ void TownMap::InitCity()
 	m_Labels.push_back({ "市場", Vector3(19.0f, 3.4f, -12.0f) });
 	m_Labels.push_back({ "見晴らし台", Vector3(32.0f, 6.2f, 25.0f) });
 	m_Labels.push_back({ "西門", Vector3(-40.0f, 6.8f, 0.0f) });
+	m_Labels.push_back({ "依頼所", Vector3(30.6f, 3.6f, -7.6f) });
+	m_Labels.push_back({ "珍品商", Vector3(20.0f, 3.2f, -12.0f) });
 
 	BuildCityNpcs();
 	s_GroundLayout = &m_Layout;
@@ -570,6 +648,14 @@ void TownMap::BuildCityNpcs()
 	add("少年 ティム", Role::QuestKid, 0, Vector3(15.6f, 0.0f, 3.2f), -2.6f, 0.70f,
 		VillagerStyle(XMFLOAT4(0.85f, 0.65f, 0.25f, 1.0f), XMFLOAT4(0.30f, 0.35f, 0.55f, 1.0f), XMFLOAT4(0.40f, 0.24f, 0.12f, 1.0f), XMFLOAT4(0.30f, 0.55f, 0.35f, 1.0f)),
 		Vector3(15.2f, 0.0f, 2.2f), 1.8f, false);
+	// 依頼所の受付: 紺の制服、栗色の髪
+	add("依頼所の受付 リナ", Role::QuestBoard, 0, Vector3(28.9f, 0.0f, -6.6f), 0.25f, 0.95f,
+		VillagerStyle(XMFLOAT4(0.18f, 0.24f, 0.42f, 1.0f), XMFLOAT4(0.16f, 0.16f, 0.24f, 1.0f), XMFLOAT4(0.48f, 0.26f, 0.14f, 1.0f), XMFLOAT4(0.90f, 0.82f, 0.45f, 1.0f)),
+		Vector3(28.9f, 0.0f, -4.6f), 2.0f, false);
+	// 珍品商: 紫の外套の旅の商人
+	add("珍品商 ゼノ", Role::MaterialShop, 0, Vector3(20.0f, 0.0f, -11.0f), XM_PI, 1.0f,
+		VillagerStyle(XMFLOAT4(0.40f, 0.22f, 0.48f, 1.0f), XMFLOAT4(0.20f, 0.16f, 0.24f, 1.0f), XMFLOAT4(0.70f, 0.70f, 0.72f, 1.0f), XMFLOAT4(0.85f, 0.70f, 0.30f, 1.0f)),
+		Vector3(20.0f, 0.0f, -13.3f), 1.8f, false);
 
 	AddCityWalkers();
 }

@@ -141,6 +141,8 @@ public:
 
 	static void SetWorldViewProjection2D();
 	static void SetWorldMatrix(XMMATRIX WorldMatrix);
+	// 転置済みの行列をそのまま送る(UV の繰り返しは変えない)。同じモデルをたくさん描く時の近道(PropModel::DrawMeshBatch)
+	static void SetWorldMatrixTransposed(const XMFLOAT4X4& transposed);
 	static void SetViewMatrix(XMMATRIX ViewMatrix);
 	static void SetProjectionMatrix(XMMATRIX ProjectionMatrix);
 	static void SetMaterial(MATERIAL Material);

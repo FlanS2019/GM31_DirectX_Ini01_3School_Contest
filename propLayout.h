@@ -37,7 +37,7 @@ private:
 	struct Item
 	{
 		const PropModel::Mesh* mesh;
-		XMFLOAT4X4 world;
+		XMFLOAT4X4 worldT;   // “]’uÏ‚İ(•`‚­‚É‚»‚Ì‚Ü‚Ü‘—‚é)
 		XMFLOAT4 tint;
 		XMFLOAT3 center;   // ‰“‚­‚Ì¬•¨‚ğÈ‚­‚½‚ß‚Ì‘å‚Ü‚©‚ÈˆÊ’u‚Æ‘å‚«‚³
 		float radius;

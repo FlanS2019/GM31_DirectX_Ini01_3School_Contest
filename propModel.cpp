@@ -215,6 +215,46 @@ void PropModel::DrawMesh(const Mesh* mesh, const XMMATRIX& world, const XMFLOAT4
 	}
 }
 
+void PropModel::DrawMeshBatch(const Mesh* mesh, const XMFLOAT4X4* const* worldsT, const XMFLOAT4* const* tints, int count)
+{
+	if (!mesh || !mesh->vertexBuffer || count <= 0) return;
+
+	ID3D11DeviceContext* context = Renderer::GetDeviceContext();
+	context->IASetInputLayout(BlockMesh::GetVertexLayout());
+	context->VSSetShader(BlockMesh::GetVertexShader(), NULL, 0);
+	context->PSSetShader(BlockMesh::GetPixelShader(), NULL, 0);
+	UINT stride = sizeof(VERTEX_3D);
+	UINT offset = 0;
+	context->IASetVertexBuffers(0, 1, &mesh->vertexBuffer, &stride, &offset);
+	context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	Renderer::SetUVTiling(1.0f, 1.0f);
+
+	// 部品(幹・葉など)ごとに、並べた全部を描く(テクスチャの切り替えは部品ごとに1回)
+	for (const Subset& s : mesh->subsets)
+	{
+		if (s.count == 0) continue;
+		if (s.texture) context->PSSetShaderResources(0, 1, &s.texture);
+		const XMFLOAT4* last = nullptr;
+		for (int i = 0; i < count; i++)
+		{
+			const XMFLOAT4& tint = *tints[i];
+			if (!last || last->x != tint.x || last->y != tint.y || last->z != tint.z || last->w != tint.w)
+			{
+				MATERIAL m{};
+				m.Diffuse = XMFLOAT4(s.diffuse.x * tint.x, s.diffuse.y * tint.y, s.diffuse.z * tint.z, s.diffuse.w * tint.w);
+				m.Ambient = m.Diffuse;
+				m.Emission = XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);
+				m.TextureEnable = (s.texture != nullptr) ? TRUE : FALSE;
+				m.Dummy[0] = s.cutout ? 0.5f : 0.0f;
+				Renderer::SetMaterial(m);
+				last = &tint;
+			}
+			Renderer::SetWorldMatrixTransposed(*worldsT[i]);
+			context->Draw(s.count, s.start);
+		}
+	}
+}
+
 void PropModel::Draw(const char* name, const XMMATRIX& world, const XMFLOAT4& tint, const XMFLOAT3& emission)
 {
 	const Mesh* mesh = Get(name);
@@ -263,12 +303,12 @@ void PropModel::DrawFit(const char* name, const XMFLOAT3& center, const XMFLOAT3
 	DrawFit(name, center, size, XMMatrixRotationY(yaw), tint, emission);
 }
 
-void PropModel::DrawUnlit(const char* name, const XMMATRIX& world)
+void PropModel::DrawUnlit(const char* name, const XMMATRIX& world, const XMFLOAT4& tint)
 {
 	LIGHT saved = Renderer::GetLight();
 	LIGHT unlit{};
 	Renderer::SetLight(unlit);
-	Draw(name, world);
+	Draw(name, world, tint);
 	Renderer::SetLight(saved);
 }
 

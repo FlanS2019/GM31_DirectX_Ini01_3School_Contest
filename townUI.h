@@ -23,6 +23,8 @@ public:
 		Shop,     // 店
 		Depart,   // 出発の確認
 		DebugStage, // デバッグ: ステージを選んでボス戦へ(F10)
+		Quest,    // 依頼所の掲示板(依頼を受ける・報告する)
+		Map,      // 全体の地図(M キー)
 	};
 
 	// 会話が終わった後にすること
@@ -65,9 +67,9 @@ private:
 	After m_After = After::None;
 
 	// 店
-	int m_ShopType = 0;          // 0=武器屋 / 1=道具屋 / 2=防具屋 / 3=剣術師範 / 4=鍛冶屋
+	int m_ShopType = 0;          // 0=武器屋 / 1=道具屋 / 2=防具屋 / 3=剣術師範 / 4=鍛冶屋 / 5=珍品商(素材)
 	int m_ShopSel = 0;
-	int m_Confirm = 0;           // 0=なし / 1=買う? / 2=装備する? / 3=買った後に装備する?
+	int m_Confirm = 0;           // 0=なし / 1=買う? / 2=装備する? / 3=買った後に装備する? / 4=武器を売る? / 5=素材を売る?
 	int m_ConfirmSel = 0;
 	const char* m_ShopMessage = nullptr;
 	int m_LastMouseX = -1;
@@ -78,6 +80,10 @@ private:
 	int m_DebugSel = 0;
 	bool m_DepartFromGate = false;   // 森の奥の封印の門から(false = 町の門番の近道)
 	bool m_DepartSecret = false;     // 古い祭壇: 裏ボス「虚無の剣聖」へ挑む確認
+
+	// 依頼所
+	int m_QuestSel = 0;
+	const char* m_QuestMessage = nullptr;
 
 	// 画面中央の通知
 	char m_Notice[96] = {};
@@ -96,6 +102,11 @@ private:
 	void FindInteraction();
 	void Interact(int index);
 	bool InteractSecret(int id);   // 裏ボス・狭間の世界の調べ物(扱ったら true)
+	bool InteractGather(int index);   // 素材の採れる場所・依頼の宝(扱ったら true)
+	bool InteractGimmick(int id);     // 森のギミック: 倒木・壊れた橋・古いレバー・岩戸(扱ったら true)
+	void UpdateRunQuest();         // 依頼「森の駆け抜け」の計測
+	void DrawRunTimer();
+	void DrawQuestTracker();
 	void DrawInteractPrompt();
 	void DrawItemNotices();
 	void DrawAreaTitle();
@@ -108,6 +119,10 @@ private:
 	void UpdateShop();
 	void UpdateDepart();
 	void UpdateDebugStage();
+	void OpenQuestBoard();
+	void UpdateQuest();
+	void DrawQuest();
+	void QuestSelect();
 	void StartTalk(const TownMap::Npc& npc);
 	void BeginLines(const Line* lines, int count, After after);
 	void FinishTalk();
@@ -121,7 +136,8 @@ private:
 		bool owned;
 		bool equipped;
 	};
-	bool IsGearShop() const { return m_ShopType != 1; }
+	bool IsGearShop() const { return m_ShopType != 1 && m_ShopType != 5; }
+	bool IsMaterialShop() const { return m_ShopType == 5; }
 	// 店に並べる品(表の番号)。街ごとに品ぞろえが違う。鍛冶屋は持っている武器
 	int m_ShopRows[16] = {};
 	int m_ShopRowN = 0;

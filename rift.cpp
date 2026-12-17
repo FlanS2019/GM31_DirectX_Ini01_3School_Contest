@@ -79,7 +79,7 @@ void Rift::Init()
 	Manager::AddGameObject<MenuSound>();
 	Manager::AddGameObject<TownUI>();
 	// 静かで不穏な曲と、低いうなり(音源が無ければ鳴らない)
-	Manager::AddGameObject<AreaSound>()->Setup("abandoned_hospital", 0.55f, "Fluorescent_Light-Noise01-5", 0.12f);
+	Manager::AddGameObject<AreaSound>()->Setup("不気味な部屋", 0.55f, "Fluorescent_Light-Noise01-5", 0.12f);
 	Manager::AddGameObject<SettingsScreen>();
 	Manager::AddGameObject<PauseMenu>();
 

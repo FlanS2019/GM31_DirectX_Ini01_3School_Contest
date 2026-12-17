@@ -4,14 +4,22 @@
 #include "renderer.h"
 #include "blockMesh.h"
 #include "fireFx.h"
+#include "manager.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <cmath>
 
 namespace
 {
-	const float kSmallRadius = 1.2f;     // これより小さい物は「小物」
+	// 大きさごとの描く距離(軽量化: 遠くの小さな物は見えないので省く。大きな物は描画距離いっぱいまで)
+	const float kTinyRadius = 0.6f;      // 草・花・小石
+	const float kTinyDrawDistance = 36.0f;
+	const float kSmallRadius = 1.2f;     // 茂み・木箱など
 	const float kSmallDrawDistance = 55.0f;
+	const float kMediumRadius = 4.0f;    // 岩・小さな木・柵
+	const float kMediumDrawDistance = 125.0f;
+	const int kMaxLayoutLights = 14;     // 配置ファイルの明かりは近い順にこの数まで(残りは扉の渦などの分)
 	// 視野の円すいの半分の角度(縦の視野角 1.0rad・16:9 の対角は約48度。カメラの揺れの分だけ広めに)
 	const float kConeCos = 0.559f;   // cos(56度)
 	const float kConeSin = 0.829f;   // sin(56度)
@@ -52,7 +60,7 @@ void PropLayout::AddItem(const char* name, const XMMATRIX& world, const XMFLOAT4
 
 	Item item;
 	item.mesh = mesh;
-	XMStoreFloat4x4(&item.world, world);
+	XMStoreFloat4x4(&item.worldT, XMMatrixTranspose(world));
 	item.tint = tint;
 	// 遠くの小物を省くための大まかな中心と半径(外枠の8つの角を変換して求める)
 	XMFLOAT3 lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f);
@@ -151,33 +159,53 @@ bool PropLayout::Load(const char* path)
 		}
 	}
 	fclose(file);
+	// 同じモデルを並べておく(まとめて描けるように。描く順番は見た目に関係ない)
+	std::stable_sort(m_Items.begin(), m_Items.end(), [](const Item& a, const Item& b) { return a.mesh < b.mesh; });
 	return !m_Items.empty();
 }
 
 void PropLayout::Draw(const XMFLOAT3& eye, const XMFLOAT3& forward) const
 {
-	const XMFLOAT3 noGlow(0.0f, 0.0f, 0.0f);
 	const bool cull = (forward.x != 0.0f || forward.y != 0.0f || forward.z != 0.0f);
+	// 見える物だけを、同じモデルごとにまとめて描く
+	static std::vector<const XMFLOAT4X4*> s_Worlds;
+	static std::vector<const XMFLOAT4*> s_Tints;
+	s_Worlds.clear();
+	s_Tints.clear();
+	const PropModel::Mesh* group = nullptr;
+	auto flush = [&]()
+	{
+		if (group && !s_Worlds.empty()) PropModel::DrawMeshBatch(group, s_Worlds.data(), s_Tints.data(), (int)s_Worlds.size());
+		s_Worlds.clear();
+		s_Tints.clear();
+	};
 	for (const Item& item : m_Items)
 	{
 		float dx = item.center.x - eye.x;
 		float dy = item.center.y - eye.y;
 		float dz = item.center.z - eye.z;
-		if (item.radius < kSmallRadius)
-		{
-			if (dx * dx + dz * dz > kSmallDrawDistance * kSmallDrawDistance) continue;
-		}
+		float flat2 = dx * dx + dz * dz;
+		if (item.radius < kTinyRadius) { if (flat2 > kTinyDrawDistance * kTinyDrawDistance) continue; }
+		else if (item.radius < kSmallRadius) { if (flat2 > kSmallDrawDistance * kSmallDrawDistance) continue; }
+		else if (item.radius < kMediumRadius) { if (flat2 > kMediumDrawDistance * kMediumDrawDistance) continue; }
 		if (cull)
 		{
 			// 球と円すい: 中心が円すいの面からどれだけ外にあるか(球の半径より外なら見えない)
 			float along = dx * forward.x + dy * forward.y + dz * forward.z;
-			float dist2 = dx * dx + dy * dy + dz * dz;
+			float dist2 = flat2 + dy * dy;
 			float perp2 = dist2 - along * along;
 			float perp = (perp2 > 0.0f) ? sqrtf(perp2) : 0.0f;
 			if (perp * kConeCos - along * kConeSin > item.radius) continue;
 		}
-		PropModel::DrawMesh(item.mesh, XMLoadFloat4x4(&item.world), item.tint, noGlow);
+		if (item.mesh != group)
+		{
+			flush();
+			group = item.mesh;
+		}
+		s_Worlds.push_back(&item.worldT);
+		s_Tints.push_back(&item.tint);
 	}
+	flush();
 	BlockMesh::Begin();
 }
 
@@ -201,9 +229,28 @@ void PropLayout::DrawSparkles(float time) const
 
 void PropLayout::AddLights(float time) const
 {
+	// 点光源は16個まで。明かりの多い場所(交易都市など)では、カメラに近い明かりから選ぶ
+	// (今までは配置ファイルの順で、後ろの明かりが点かないことがあった)
+	static std::vector<std::pair<float, int>> s_Order;
+	s_Order.clear();
+	Camera* camera = Manager::GetGameObject<Camera>();
+	Vector3 eye = camera ? camera->GetPosition() : Vector3(0.0f, 0.0f, 0.0f);
 	for (size_t i = 0; i < m_Lamps.size(); i++)
 	{
 		const Lamp& l = m_Lamps[i];
+		float dx = l.position.x - eye.x, dy = l.position.y - eye.y, dz = l.position.z - eye.z;
+		float d = sqrtf(dx * dx + dy * dy + dz * dz) - l.range;   // 光が届く範囲の端までの距離
+		s_Order.push_back(std::make_pair(camera ? d : (float)i, (int)i));
+	}
+	int count = (int)s_Order.size();
+	if (count > kMaxLayoutLights)
+	{
+		std::partial_sort(s_Order.begin(), s_Order.begin() + kMaxLayoutLights, s_Order.end());
+		count = kMaxLayoutLights;
+	}
+	for (int k = 0; k < count; k++)
+	{
+		const Lamp& l = m_Lamps[s_Order[k].second];
 		float flicker = 0.92f + 0.08f * sinf(time * 9.0f + l.position.x * 3.1f + l.position.z);
 		Renderer::AddPointLight(l.position, XMFLOAT3(l.color.x * flicker, l.color.y * flicker, l.color.z * flicker), l.range);
 	}

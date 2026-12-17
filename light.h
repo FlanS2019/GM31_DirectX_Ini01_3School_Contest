@@ -47,6 +47,8 @@ public:
 	XMFLOAT4 GetDirection() const { return m_Direction; }
 	void SetDiffuse(const XMFLOAT4& diffuse) { m_Diffuse = diffuse; }
 	void SetAmbient(const XMFLOAT4& ambient) { m_Ambient = ambient; }
+	XMFLOAT4 GetDiffuse() const { return m_Diffuse; }   // 昼と夜(DayNight)が、シーンの元の色を覚えるのに使う
+	XMFLOAT4 GetAmbient() const { return m_Ambient; }
 
 	void SetBrightness01(float brightness01);
 

@@ -64,10 +64,13 @@ public:
 	static void DrawFit(const char* name, const XMFLOAT3& center, const XMFLOAT3& size, float yaw = 0.0f,
 		const XMFLOAT4& tint = XMFLOAT4(1.0f, 1.0f, 1.0f, 1.0f), const XMFLOAT3& emission = XMFLOAT3(0.0f, 0.0f, 0.0f));
 	// ライトを当てずに、テクスチャの色そのままで描く(空のドーム)
-	static void DrawUnlit(const char* name, const XMMATRIX& world);
+	static void DrawUnlit(const char* name, const XMMATRIX& world, const XMFLOAT4& tint = XMFLOAT4(1.0f, 1.0f, 1.0f, 1.0f));
 
 	// たくさん並べて描く時用(PropLayout): 準備は呼ぶ側で一度だけ。最後に BlockMesh::Begin() で戻す
 	static void DrawMesh(const Mesh* mesh, const XMMATRIX& world, const XMFLOAT4& tint, const XMFLOAT3& emission);
+	// 同じモデルをまとめて描く(軽量化): 頂点やシェーダーの切り替えは1回、色はひとつ前と違う時だけ送る。
+	//   worldsT: 転置済みのワールド行列 / tints: 色(どちらも count 個)。最後に BlockMesh::Begin() で戻すのは呼ぶ側
+	static void DrawMeshBatch(const Mesh* mesh, const XMFLOAT4X4* const* worldsT, const XMFLOAT4* const* tints, int count);
 	// モデルを箱に収める拡大(原点合わせ込み)。DrawFit の中身
 	static XMMATRIX FitMatrix(const Mesh* mesh, const XMFLOAT3& size);
 	// 全部解放(アプリ終了時)

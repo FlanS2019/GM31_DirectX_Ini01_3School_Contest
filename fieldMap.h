@@ -28,9 +28,28 @@ public:
 	// 今いる場所の配置(TownUI が調べられる物・出入口を探すのに使う)
 	static const PropLayout* GetActiveLayout() { return s_Active; }
 	static void SetActiveLayout(const PropLayout* layout) { s_Active = layout; }
+	// 森のギミック(配置ファイルの調べられる物の番号): 50 倒木 / 51 壊れた橋 / 52 古いレバー / 53 岩戸(レバーで開く)
+	//   TownUI が調べて条件を満たした時に呼ぶ(動き出す)。開いたかどうかは Progress の looted に残る
+	static void StartGimmick(int id);
 
 private:
 	static const PropLayout* s_Active;
+	static FieldMap* s_Instance;
+
+	struct Gimmick
+	{
+		int id;
+		XMFLOAT3 pos;
+		float yaw;
+		int collider;     // m_Colliders の番号(-1 = なし)
+		float anim;       // 0 = 閉じている → 1 = 開き終わった
+		bool open;
+	};
+	std::vector<Gimmick> m_Gimmicks;
+	void InitGimmicks();
+	void UpdateGimmicks(float dt);
+	void DrawGimmicks() const;
+	void SetGimmickCollider(const Gimmick& g);
 	static float s_LidOpen[64];   // 宝箱を開けてからの時間(-1 = 開ける前)
 	static const char* s_NextFile;
 	static bool s_NextSky;

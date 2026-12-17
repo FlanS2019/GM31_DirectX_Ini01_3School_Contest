@@ -23,19 +23,20 @@ int Interior::s_House = 0;
 
 void Interior::Init()
 {
-	World::SetHere(World::HouseA + ((s_House >= 0 && s_House < 4) ? s_House : 0));   // ƒZ[ƒu‚µ‚½‚ÉÄŠJ‚·‚éêŠ
+	const bool cave = (s_House == 4);   // X‚Ì‰B‚µ“´ŒA(‰Æ‚Ì’†‚Æ“¯‚¶ì‚èBƒSƒuƒŠƒ“‚ª‚¢‚Äí‚¦‚é)
+	World::SetHere(cave ? World::CavePlace : World::HouseA + ((s_House >= 0 && s_House < 4) ? s_House : 0));   // ƒZ[ƒu‚µ‚½‚ÉÄŠJ‚·‚éêŠ
 	GameTime::Reset();
 	Arena::SetTown(true);
 
-	// º“à: ‘‹‚©‚ç‚Ìã‚¢Œõ‚ÆA‚ë‚¤‚»‚­E’g˜F‚Ì’g‚©‚¢–¾‚©‚è
+	// º“à: ‘‹‚©‚ç‚Ìã‚¢Œõ‚ÆA‚ë‚¤‚»‚­E’g˜F‚Ì’g‚©‚¢–¾‚©‚è(“´ŒA‚ÍˆÃ‚­A‚½‚¢‚Ü‚Â‚Ì–¾‚©‚è‚¾‚¯)
 	Light* light = Manager::AddGameObject<Light>();
 	light->SetDirection(XMFLOAT4(-0.40f, -0.85f, 0.35f, 0.0f));
-	light->SetDiffuse(XMFLOAT4(0.45f, 0.40f, 0.36f, 1.0f));
-	light->SetAmbient(XMFLOAT4(0.42f, 0.36f, 0.32f, 1.0f));
+	light->SetDiffuse(cave ? XMFLOAT4(0.16f, 0.15f, 0.17f, 1.0f) : XMFLOAT4(0.45f, 0.40f, 0.36f, 1.0f));
+	light->SetAmbient(cave ? XMFLOAT4(0.20f, 0.19f, 0.22f, 1.0f) : XMFLOAT4(0.42f, 0.36f, 0.32f, 1.0f));
 
-	static const char* const kFiles[4] = { "model\\layout\\house_a.txt", "model\\layout\\house_b.txt", "model\\layout\\house_c.txt", "model\\layout\\house_d.txt" };
-	static const char* const kNames[4] = { "ƒxƒ“‚Ì‰Æ", "ƒZƒ‰‚Ì‰Æ", "h‰®u‹à‚Ì”t’àv", "El‚Ì‰Æ" };
-	int house = (s_House >= 0 && s_House < 4) ? s_House : 0;
+	static const char* const kFiles[5] = { "model\\layout\\house_a.txt", "model\\layout\\house_b.txt", "model\\layout\\house_c.txt", "model\\layout\\house_d.txt", "model\\layout\\cave.txt" };
+	static const char* const kNames[5] = { "ƒxƒ“‚Ì‰Æ", "ƒZƒ‰‚Ì‰Æ", "h‰®u‹à‚Ì”t’àv", "El‚Ì‰Æ", "X‚Ì‰B‚µ“´ŒA" };
+	int house = (s_House >= 0 && s_House < 5) ? s_House : 0;
 	FieldMap::Prepare(kFiles[house], false);
 	Manager::AddGameObject<FieldMap>();
 
@@ -44,7 +45,7 @@ void Interior::Init()
 	World::TakeSpawn(spawn, yaw);
 	Player* player = Manager::AddGameObject<Player>();
 	player->SetFieldMode(true);
-	player->SetTownMode(true); // ‰Æ‚Ì’†‚Å‚ÍUŒ‚‚µ‚È‚¢
+	player->SetTownMode(!cave); // ‰Æ‚Ì’†‚Å‚ÍUŒ‚‚µ‚È‚¢(“´ŒA‚Å‚Íí‚¤)
 	player->SetPosition(spawn);
 	player->SetYaw(yaw);
 
@@ -52,14 +53,15 @@ void Interior::Init()
 	camera->SetMode(Camera::Mode::Battle);
 	camera->SetLockOn(false);
 	camera->SetFollowYaw(yaw);
-	camera->SetDistanceScale(0.62f); // ‹·‚¢•”‰®‚È‚Ì‚Å‹ß‚­‚©‚ç
+	camera->SetDistanceScale(cave ? 0.85f : 0.62f); // ‹·‚¢•”‰®‚È‚Ì‚Å‹ß‚­‚©‚ç
 
 	Manager::AddGameObject<EffectManager>();
 	Manager::AddGameObject<BattleSound>();
 	Manager::AddGameObject<MenuSound>();
 	Manager::AddGameObject<TownUI>();
 	// ‰Æ‚Ì’†‚Ì‹ÈuC4vBŠO‚Öo‚é‚Æ‚±‚ÌƒV[ƒ“‚²‚ÆÁ‚¦‚ÄAŠO‚ÌêŠ‚Ì‹È‚É–ß‚é
-	Manager::AddGameObject<AreaSound>()->Setup("C4", 0.6f, nullptr, 0.0f);
+	if (cave) Manager::AddGameObject<AreaSound>()->Setup("“`³‚Ì‹u", 0.40f, "forest-ambience", 0.12f);
+	else Manager::AddGameObject<AreaSound>()->Setup("C4", 0.6f, nullptr, 0.0f);
 	Manager::AddGameObject<SettingsScreen>();
 	Manager::AddGameObject<PauseMenu>();
 

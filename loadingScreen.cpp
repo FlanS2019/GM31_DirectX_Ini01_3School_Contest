@@ -61,7 +61,7 @@ namespace
 	{
 		"敵の攻撃に合わせて構えると「パリィ」。大きなすきが生まれる。",
 		"回避はぎりぎりで避けるほど、反撃のチャンスになる。",
-		"鍛冶屋で剣を鍛えると攻撃力が上がる。最大で +3 まで。",
+		"鍛冶屋で剣を鍛えるには、ルーンと素材(鉄鉱石・ゴブリンの牙など)が要る。",
 		"宿屋で休むと記録され、次はその場所から再開できる。",
 		"防具は受けるダメージを減らす。新しい街では品ぞろえも変わる。",
 		"剣術師範のもとで必殺技を覚え、付け替えることができる。",
@@ -74,6 +74,13 @@ namespace
 		"見晴らし台から見る夕日は、リーベルトいちばんの景色らしい。",
 		"森の奥の古い祭壇には、三つのくぼみがあるという。",
 		"森の東に、ひときわ大きなゴブリンが陣を張っているらしい。",
+		"M キーで地図を開ける。歩いた所だけが描かれていく。",
+		"交易都市の依頼所では、受付のリナが仕事を紹介してくれる。",
+		"光っている岩や白い木からは、素材が採れる。場所を移ればまた採れる。",
+		"木箱や樽は剣で壊せる。中にルーンや素材が入っていることも。",
+		"夜になると、町を歩く人は家に帰っていく。",
+		"森の茂みには、ゴブリンが隠れていることがある。",
+		"森の西の岩壁に、切り出された石の扉があるらしい。",
 	};
 	const int kTipCount = (int)(sizeof(kTips) / sizeof(kTips[0]));
 
@@ -202,6 +209,7 @@ void LoadingScreen::RequestPlace(int place)
 	case World::HouseC:      Request("宿屋「金の杯亭」", "交易都市リーベルト", ThemeCity); break;
 	case World::HouseD:      Request("職人の家", "交易都市リーベルト", ThemeCity); break;
 	case World::RiftPlace:   Request("狭間の世界", "時の流れからこぼれ落ちた場所", ThemeVoid); break;
+	case World::CavePlace:   Request("森の隠し洞窟", "岩戸の奥に眠る、封じられた坑道", ThemeForest); break;
 	default:
 		if (Progress::GetStory() == Progress::Prologue && !Progress::IsMayorHeard(Progress::Prologue))
 			Request("最後の町", "すべては、ここから始まる", ThemeTown);

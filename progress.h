@@ -83,6 +83,22 @@ public:
 		float healRatio;
 	};
 
+	// ---- ‘fÞ(’Ç‰Á‰üCEÅI‹­‰»ŽwŽ¦‘ 4-2E4-4E5Í)BÌŒ@E‰ó‚¹‚é–Ø” EƒSƒuƒŠƒ“E‹·ŠÔ‚Ì¢ŠE‚ÅŽè‚É“ü‚èA’b–è‚ÆˆË—Š‚ÉŽg‚¤ ----
+	enum Material
+	{
+		MatIron = 0,    // “SzÎ: X‚â‘Œ´‚ÌŠâ‚©‚çŒ@‚é
+		MatFang,        // ƒSƒuƒŠƒ“‚Ì‰å: ƒSƒuƒŠƒ“‚ª—Ž‚Æ‚·
+		MatBark,        // —ì–Ø‚ÌŽ÷”ç: X‚Ì‰œ‚Ì”’‚¢‘åŽ÷‚©‚ç”‚ª‚·
+		MatStardust,    // ¯‹û‚ÌŒ‹»: ‹·ŠÔ‚Ì¢ŠE‚ÅŽè‚É“ü‚é
+		MaterialCount
+	};
+	struct MaterialInfo
+	{
+		const char* name;
+		const char* desc;
+		int price;      // ’¿•i¤‚Å”ƒ‚¤’l’i
+	};
+
 	// ---- •KŽE‹Z(R ƒL[)BŒ•pŽt”Í‚©‚çK‚¢A1‚Â‚ð‘I‚ñ‚ÅŽg‚¤(’Ç‰Á‰üCEÅI‹­‰»ŽwŽ¦‘ 6Í) ----
 	enum Special
 	{
@@ -121,6 +137,9 @@ private:
 	static bool s_SpecialOwned[SpecialCount];
 	static int s_SpecialSelected;
 	static int s_Outfit;                    // ŠOŒ©: 0 = –h‹ï‚ÌŒ©‚½–Ú / 1 = •“S‚ÌÅIŒ`‘Ô(ƒ‰ƒXƒ{ƒX‚ð“|‚·‚Æ‘I‚×‚é)
+	static int s_Materials[MaterialCount];  // ‘fÞ‚Ì”
+	static int s_Quests[8];                 // ˆË—Š‚Ìó‘Ô(QuestState)
+	static int s_QuestKills;                // “¢”°‚ÌˆË—Š‚ðŽó‚¯‚Ä‚©‚ç“|‚µ‚½ƒSƒuƒŠƒ“‚Ì”
 	static int s_ArmorEquipped;
 	static int s_Story;
 	static bool s_MayorHeard[Ending + 1];  // ‚»‚Ì’iŠK‚Ì’¬’·‚Ì˜b‚ð•·‚¢‚½‚©(•ñV‚Ì“ñdŽó‚¯Žæ‚è–hŽ~‚É‚àŽg‚¤)
@@ -213,6 +232,28 @@ public:
 	static int GetSelectedSpecial() { return s_SpecialSelected; }
 	static void SelectSpecial(int sp) { if (IsSpecialOwned(sp)) s_SpecialSelected = sp; }
 	static const SpecialInfo& GetSpecialInfo(int sp);
+
+	// ‘fÞ
+	static const int kMaxMaterial = 99;
+	static int GetMaterial(int m) { return (m >= 0 && m < MaterialCount) ? s_Materials[m] : 0; }
+	static void AddMaterial(int m, int count);
+	static bool SpendMaterial(int m, int count);
+	static const MaterialInfo& GetMaterialInfo(int m);
+	// ’b–è‰®: ŽŸ‚Ì’iŠK‚Ö’b‚¦‚é‚Ì‚É—v‚é‘fÞ(‘«‚è‚È‚¯‚ê‚Î’b‚¦‚ç‚ê‚È‚¢)
+	struct EnhanceNeed { int need[MaterialCount]; };
+	static EnhanceNeed GetEnhanceNeed(int weapon);
+	static bool HasEnhanceMaterials(int weapon);
+	static void SpendEnhanceMaterials(int weapon);
+	// •Ší‚ð”„‚é(‘•”õ’†E‰Šú‚ÌŒ•‚Í”„‚ê‚È‚¢)
+	static bool CanSellWeapon(int weapon) { return IsOwned(weapon) && weapon != s_Equipped && weapon != Sword && GetWeaponInfo(weapon).price > 0; }
+	static void TakeWeapon(int weapon) { if (weapon >= 0 && weapon < WeaponCount && weapon != Sword) { s_Owned[weapon] = false; s_WeaponLevel[weapon] = 0; } }
+
+	// ˆË—Š(ŒðˆÕ“sŽs‚ÌˆË—ŠŠ)B’†g‚Í quest.cpp
+	enum QuestState { QuestNone = 0, QuestActive, QuestCleared, QuestDone };
+	static int GetQuestState(int q) { return (q >= 0 && q < 8) ? s_Quests[q] : 0; }
+	static void SetQuestState(int q, int state) { if (q >= 0 && q < 8) s_Quests[q] = state; }
+	static int GetQuestKills() { return s_QuestKills; }
+	static void SetQuestKills(int n) { s_QuestKills = n; }
 
 	// ŠOŒ©(Œ©‚½–Ú‚¾‚¯B«”\‚Í‘•”õ’†‚Ì–h‹ï‚Ì‚Ü‚Ü)B–h‹ï‰®‚ÅØ‚è‘Ö‚¦‚é
 	enum Outfit { OutfitArmor = 0, OutfitAwakened = 1 };

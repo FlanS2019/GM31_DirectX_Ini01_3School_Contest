@@ -15,6 +15,7 @@
 #include "light.h"
 #include "minion.h"
 #include "goblin.h"
+#include "breakable.h"
 #include "progress.h"
 #include "gameFlow.h"
 #include <cmath>
@@ -680,6 +681,7 @@ void Player::Update()
 				}
 			}
 		}
+		Breakable::PushOut(m_Position, kRadius);   // ‰ó‚¹‚é–Ø” E’M(‰ó‚·‚Ü‚Å‚Í’Ê‚ê‚È‚¢)
 	}
 	else
 	{
@@ -1154,6 +1156,35 @@ void Player::TryHit(const AttackData& a)
 			{
 				ApplyHitGoblin(a, g, hitPoint);
 				break;
+			}
+		}
+	}
+
+	// ‰ó‚¹‚é–Ø” E’M(’¬‚ÌŠO)
+	if (m_FieldMode)
+	{
+		for (Breakable* bx : Breakable::GetAll())
+		{
+			if (bx->IsBroken()) continue;
+			Vector3 capA, capB;
+			float capR;
+			bx->GetHurtCapsule(capA, capB, capR);
+			for (int i = 1; i <= steps; i++)
+			{
+				float s = (float)i / (float)steps;
+				Vector3 b = m_HasPrevBlade ? m_PrevBladeBase + (base - m_PrevBladeBase) * s : base;
+				Vector3 tp = m_HasPrevBlade ? m_PrevBladeTip + (tip - m_PrevBladeTip) * s : tip;
+				Vector3 hitPoint;
+				if (BladeVsCapsule(b, tp, bladeR, capA, capB, capR, hitPoint))
+				{
+					if (bx->TakeHit(m_AttackHitId, m_Position, a.heavy))
+					{
+						GameTime::HitStop(a.hitStop * 0.3f, 0.05f);
+						EffectManager* effects = EffectManager::Get();
+						if (effects) effects->SpawnHitSparks(hitPoint, Vector3(sinf(m_Yaw), 0.0f, cosf(m_Yaw)), 4, false);
+					}
+					break;
+				}
 			}
 		}
 	}

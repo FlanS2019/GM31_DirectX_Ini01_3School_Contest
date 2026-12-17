@@ -10,6 +10,8 @@
 #include "gameTime.h"
 #include "progress.h"
 #include "townUI.h"
+#include "quest.h"
+#include "breakable.h"
 #include <cmath>
 #include <cstdio>
 
@@ -196,6 +198,56 @@ void Goblin::Setup(Type type, const Vector3& home, float yaw, bool sitting)
 	m_Model.UpdateMatrices();
 }
 
+void Goblin::SetPatrol(float distance)
+{
+	m_Patrol = true;
+	m_Sitting = false;
+	m_PatrolB = m_Home + Vector3(sinf(m_Yaw) * distance, 0.0f, cosf(m_Yaw) * distance);
+	m_PatrolLeg = 0;
+	m_WanderTarget = m_Home;
+	m_WanderTimer = RandomRange(0.5f, 2.0f);
+}
+
+void Goblin::SetAmbush()
+{
+	m_Hidden = true;
+	m_Sitting = false;
+	m_Pose = StancePose();
+	ChangeState(State::Idle);
+}
+
+void Goblin::UpdateHidden()
+{
+	// 茂みの中で待つ。気づかれずに近づくのはむずかしい(どの向きからでも同じ距離で飛び出す)
+	const float kAmbushRange = 5.2f;
+	Player* player = Manager::GetGameObject<Player>();
+	if (!player || player->IsDead() || player->IsTownMode()) return;
+	Vector3 to = player->GetPosition() - m_Position;
+	to.y = 0.0f;
+	float d = to.length();
+	if (d >= kAmbushRange) return;
+	m_Hidden = false;
+	Vector3 dir = (d > 0.001f) ? to * (1.0f / d) : Vector3(sinf(m_Yaw), 0.0f, cosf(m_Yaw));
+	float jump = (d - 1.2f < 2.2f) ? d - 1.2f : 2.2f;
+	if (jump < 0.0f) jump = 0.0f;
+	m_LeapFrom = m_Position;
+	m_LeapTo = m_Position + dir * jump;
+	m_LeapTime = 0.0f;
+	m_Yaw = atan2f(dir.x, dir.z);
+	ChangeState(State::Alert);
+	m_MarkTimer = 1.1f;
+	m_AttackCooldown = RandomRange(0.3f, 0.7f);
+	BattleSound::PlayGlobal(BattleSe::Roar, RandomRange(2.2f, 2.4f), 0.4f);
+	AlertNear(m_Position, kCallRadius);
+	EffectManager* effects = EffectManager::Get();
+	if (effects)
+	{
+		// 葉っぱが散る
+		effects->SpawnColoredDebris(m_Position + Vector3(0.0f, 0.7f, 0.0f), 16, 0.9f, XMFLOAT4(0.30f, 0.50f, 0.20f, 1.0f), XMFLOAT3(0.0f, 0.0f, 0.0f), 0.6f);
+		effects->SpawnDust(m_Position, 5, 0.5f);
+	}
+}
+
 void Goblin::SetRank(int rank)
 {
 	m_Rank = rank;
@@ -262,6 +314,7 @@ bool Goblin::TooManyAttacking() const
 void Goblin::Notice(bool shout)
 {
 	if (m_State != State::Idle && m_State != State::Wander && m_State != State::Return) return;
+	if (m_Hidden) return;   // 待ち伏せ中は仲間の声では出てこない(近づかれたら飛び出す)
 	ChangeState(State::Alert);
 	m_Sitting = false;
 	m_MarkTimer = 1.1f;
@@ -294,6 +347,11 @@ void Goblin::Update()
 		return;
 	}
 
+	if (m_Hidden)
+	{
+		UpdateHidden();
+		if (m_Hidden) return;
+	}
 	m_Time += dt;
 	m_StateTime += dt;
 	if (m_FlashTimer > 0.0f) m_FlashTimer -= GameTime::RealDt();
@@ -351,6 +409,22 @@ void Goblin::Update()
 		break;
 	}
 
+	// 茂みから飛び出す(山なりに跳ぶ)
+	m_LeapY = 0.0f;
+	if (m_LeapTime >= 0.0f)
+	{
+		m_LeapTime += dt;
+		float t = Saturate(m_LeapTime / 0.45f);
+		m_Position = m_LeapFrom + (m_LeapTo - m_LeapFrom) * t;
+		m_LeapY = sinf(t * XM_PI) * 1.1f;
+		if (t >= 1.0f)
+		{
+			m_LeapTime = -1.0f;
+			EffectManager* effects = EffectManager::Get();
+			if (effects) effects->SpawnDust(m_Position, 6, 0.5f);
+		}
+	}
+
 	// 吹き飛び・押し合い・建物や木の当たり
 	m_Position += m_Knockback * dt;
 	m_Knockback = m_Knockback * (1.0f - Saturate(7.0f * dt));
@@ -374,7 +448,7 @@ void Goblin::Update()
 		style.eyeEmission = XMFLOAT3(0.55f + 0.9f * glow, 0.42f + 0.4f * glow, 0.05f);
 	}
 	m_Model.SetStyle(style);
-	m_Model.SetTransform(XMFLOAT3(m_Position.x, 0.0f, m_Position.z), m_Yaw, m_DrawScale);
+	m_Model.SetTransform(XMFLOAT3(m_Position.x, m_LeapY, m_Position.z), m_Yaw, m_DrawScale);
 	m_Model.SetPose(m_Pose);
 	m_Model.UpdateMatrices();
 }
@@ -412,6 +486,17 @@ void Goblin::UpdateCalm(float dt)
 	else if (m_State == State::Wander)
 	{
 		ChangeState(State::Idle);
+	}
+	if (m_WanderTimer <= 0.0f && m_Patrol)
+	{
+		// 見回り: 持ち場と先の点を行き来する(着いたら少し見回してから折り返す)
+		m_PatrolLeg ^= 1;
+		m_WanderTarget = m_PatrolLeg ? m_PatrolB : m_Home;
+		Vector3 leg = m_WanderTarget - m_Position;
+		leg.y = 0.0f;
+		m_WanderTimer = leg.length() / kWalkSpeed + RandomRange(1.5f, 3.0f);
+		ChangeState(State::Wander);
+		return;
 	}
 	if (m_WanderTimer <= 0.0f)
 	{
@@ -712,6 +797,8 @@ void Goblin::PushOut()
 			m_Position.z += dz / d * (minDist - d);
 		}
 	}
+	// 壊せる木箱・樽
+	Breakable::PushOut(m_Position, kRadius);
 	// 建物・木・岩の当たり(プレイヤーと同じ箱)
 	const std::vector<Player::Collider>* colliders = Player::GetColliders();
 	if (!colliders) return;
@@ -889,6 +976,25 @@ void Goblin::Die()
 		Progress::AddItem(Progress::Potion, 1);
 		TownUI::PushItemNotice("回復薬 ×1");
 	}
+
+	// 素材: ゴブリンの牙(ふつう 30% / ゴブリン王は3本 / 影は 50%)。影は星屑の結晶も(30%)
+	auto give = [&](int mat, int count)
+	{
+		Progress::AddMaterial(mat, count);
+		char m[64];
+		sprintf_s(m, "%s ×%d", Progress::GetMaterialInfo(mat).name, count);
+		TownUI::PushItemNotice(m);
+	};
+	if (m_Rank == 1) give(Progress::MatFang, 3);
+	else if (m_Rank == 2)
+	{
+		if (rand() % 100 < 50) give(Progress::MatFang, 1);
+		if (rand() % 100 < 30) give(Progress::MatStardust, 1);
+	}
+	else if (rand() % 100 < 30) give(Progress::MatFang, 1);
+
+	// 依頼所の依頼(討伐の数・ゴブリン王)
+	Quest::OnGoblinKilled(m_Rank);
 }
 
 void Goblin::GetHurtCapsule(Vector3& outA, Vector3& outB, float& outRadius) const
@@ -929,7 +1035,7 @@ void Goblin::Draw()
 			* XMMatrixTranslation(s.position.x, s.position.y, s.position.z);
 		BlockMesh::Draw(world, XMFLOAT4(0.42f, 0.40f, 0.38f, 1.0f));
 	}
-	if (m_State == State::Dead) return;
+	if (m_State == State::Dead || m_Hidden) return;
 
 	XMFLOAT3 flash(0.0f, 0.0f, 0.0f);
 	if (m_FlashTimer > 0.0f)

@@ -1,6 +1,7 @@
 // progress.cpp
 #include "main.h"
 #include "progress.h"
+#include "worldMap.h"
 #include <cstdio>
 
 int Progress::s_Runes = 0;
@@ -13,6 +14,9 @@ int Progress::s_ArmorEquipped = Progress::TravelerClothes;
 bool Progress::s_SpecialOwned[Progress::SpecialCount] = {};
 int Progress::s_SpecialSelected = Progress::SpecialBasic;
 int Progress::s_Outfit = Progress::OutfitArmor;
+int Progress::s_Materials[Progress::MaterialCount] = {};
+int Progress::s_Quests[8] = {};
+int Progress::s_QuestKills = 0;
 int Progress::s_Story = Progress::Prologue;
 bool Progress::s_MayorHeard[Progress::Ending + 1] = {};
 int Progress::s_LastGain = 0;
@@ -82,6 +86,17 @@ namespace
 	};
 }
 
+namespace
+{
+	const Progress::MaterialInfo kMaterials[Progress::MaterialCount] =
+	{
+		{ "“SzÎ", "X‚â‘Œ´‚ÌŠâ‚©‚çŒ@‚ê‚é“S‚ÌzÎB’b–è‚Ég‚¤B", 60 },
+		{ "ƒSƒuƒŠƒ“‚Ì‰å", "ƒSƒuƒŠƒ“‚ª—‚Æ‚·‰s‚¢‰åBn‚Ìdã‚°‚Ég‚¤B", 50 },
+		{ "—ì–Ø‚Ì÷”ç", "X‚Ì‰œ‚Ì”’‚¢‘å÷‚©‚ç”‚ª‚µ‚½÷”çB–ò‚É‚à’b–è‚É‚àg‚¦‚éB", 80 },
+		{ "¯‹û‚ÌŒ‹»", "‹·ŠÔ‚Ì¢ŠE‚Ì¯‚Ì‚©‚¯‚çB‹•‹óŒ•‚ğ’b‚¦‚é‚Ì‚É—v‚éB", 240 },
+	};
+}
+
 bool Progress::s_Looted[64] = {};
 bool Progress::s_Discovered[8] = {};
 
@@ -100,6 +115,10 @@ void Progress::NewGame()
 	s_SpecialOwned[SpecialBasic] = true;
 	s_SpecialSelected = SpecialBasic;
 	s_Outfit = OutfitArmor;
+	for (int i = 0; i < MaterialCount; i++) s_Materials[i] = 0;
+	for (int i = 0; i < 8; i++) s_Quests[i] = QuestNone;
+	s_QuestKills = 0;
+	WorldMap::Reset();   // ’n}‚Í‚Ü‚Á‚³‚çE‚Í—[•û‚©‚ç
 	s_Story = Prologue;
 	for (int i = 0; i <= Ending; i++) s_MayorHeard[i] = false;
 	for (int i = 0; i < 64; i++) s_Looted[i] = false;
@@ -240,6 +259,56 @@ int Progress::GetEnhanceCost(int weapon)
 	return (lv >= 0 && lv < kMaxWeaponLevel) ? kCost[lv] : 0;
 }
 
+Progress::EnhanceNeed Progress::GetEnhanceNeed(int weapon)
+{
+	// ’iŠK‚ªã‚ª‚é‚Ù‚Ç‘½‚­‚Ì‘fŞ‚ª—v‚é(‹•‹óŒ•‚Í¯‹û‚ÌŒ‹»‚à)
+	EnhanceNeed n{};
+	int lv = GetWeaponLevel(weapon);
+	if (lv >= kMaxWeaponLevel) return n;
+	static const int kIron[kMaxWeaponLevel] = { 2, 4, 6 };
+	static const int kFang[kMaxWeaponLevel] = { 0, 2, 3 };
+	static const int kBark[kMaxWeaponLevel] = { 0, 0, 2 };
+	n.need[MatIron] = kIron[lv];
+	n.need[MatFang] = kFang[lv];
+	n.need[MatBark] = kBark[lv];
+	if (weapon == VoidSword) n.need[MatStardust] = lv + 1;
+	return n;
+}
+
+bool Progress::HasEnhanceMaterials(int weapon)
+{
+	EnhanceNeed n = GetEnhanceNeed(weapon);
+	for (int i = 0; i < MaterialCount; i++) if (s_Materials[i] < n.need[i]) return false;
+	return true;
+}
+
+void Progress::SpendEnhanceMaterials(int weapon)
+{
+	EnhanceNeed n = GetEnhanceNeed(weapon);
+	for (int i = 0; i < MaterialCount; i++) SpendMaterial(i, n.need[i]);
+}
+
+void Progress::AddMaterial(int m, int count)
+{
+	if (m < 0 || m >= MaterialCount) return;
+	s_Materials[m] += count;
+	if (s_Materials[m] > kMaxMaterial) s_Materials[m] = kMaxMaterial;
+	if (s_Materials[m] < 0) s_Materials[m] = 0;
+}
+
+bool Progress::SpendMaterial(int m, int count)
+{
+	if (m < 0 || m >= MaterialCount || s_Materials[m] < count) return false;
+	s_Materials[m] -= count;
+	return true;
+}
+
+const Progress::MaterialInfo& Progress::GetMaterialInfo(int m)
+{
+	if (m < 0 || m >= MaterialCount) m = 0;
+	return kMaterials[m];
+}
+
 bool Progress::EnhanceWeapon(int weapon)
 {
 	if (weapon < 0 || weapon >= WeaponCount || s_WeaponLevel[weapon] >= kMaxWeaponLevel) return false;
@@ -252,6 +321,9 @@ void Progress::ExportExt(SnapshotExt& out)
 	out = SnapshotExt{};
 	for (int i = 0; i < WeaponCount && i < 16; i++) out.weaponLevel[i] = s_WeaponLevel[i];
 	out.reserved[0] = s_Outfit;   // ŠOŒ©(”Å2‚Ì—\”õ‚ÌêŠ‚ğg‚¤BŒÃ‚¢ƒf[ƒ^‚Í 0 = –h‹ï‚ÌŒ©‚½–Ú)
+	for (int i = 0; i < MaterialCount; i++) out.reserved[1 + i] = s_Materials[i];   // ‘fŞ [1]`[4]
+	for (int i = 0; i < 6; i++) out.reserved[5 + i] = s_Quests[i];                  // ˆË—Š [5]`[10]
+	out.reserved[11] = s_QuestKills;                                                 // “¢”°‚Ì” [11]
 }
 
 void Progress::ImportExt(const SnapshotExt& in)
@@ -262,4 +334,16 @@ void Progress::ImportExt(const SnapshotExt& in)
 		s_WeaponLevel[i] = (lv < 0) ? 0 : (lv > kMaxWeaponLevel ? kMaxWeaponLevel : lv);
 	}
 	s_Outfit = (in.reserved[0] == OutfitAwakened) ? OutfitAwakened : OutfitArmor;
+	for (int i = 0; i < MaterialCount; i++)
+	{
+		int v = in.reserved[1 + i];
+		s_Materials[i] = (v < 0) ? 0 : (v > kMaxMaterial ? kMaxMaterial : v);
+	}
+	for (int i = 0; i < 8; i++) s_Quests[i] = QuestNone;
+	for (int i = 0; i < 6; i++)
+	{
+		int s = in.reserved[5 + i];
+		s_Quests[i] = (s < QuestNone || s > QuestDone) ? QuestNone : s;
+	}
+	s_QuestKills = (in.reserved[11] < 0) ? 0 : in.reserved[11];
 }

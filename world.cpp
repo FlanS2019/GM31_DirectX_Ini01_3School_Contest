@@ -41,6 +41,8 @@ namespace
 		{ 11, -20.0f, 25.0f, 0.0f },           // X: ŒÃ‚¢Õ’d‚Ì‘O(— ƒ{ƒXí‚ÌŒãBÕ’d‚Ì•û‚ğŒü‚­)
 		{ 12, -20.0f, 32.6f, XM_PI },          // X: ‹·ŠÔ‚Ì”à‚Ì‘O(‹·ŠÔ‚Ì¢ŠE‚©‚ç–ß‚Á‚½)
 		{ 60, 0.0f, -11.0f, 0.0f },            // ‹·ŠÔ‚Ì¢ŠE: ”à‚Ì‘O‚Ì•‚“‡
+		{ 13, -26.5f, 4.0f, XM_PIDIV2 },       // X: ‰B‚µ“´ŒA‚ÌŠâŒË‚Ì‘O(“Œ‚ğŒü‚­)
+		{ 70, 0.0f, -8.4f, 0.0f },             // X‚Ì‰B‚µ“´ŒA: “üŒû‚Ì“à‘¤
 	};
 }
 
@@ -66,6 +68,10 @@ void World::ChangeTo(int place, float fade, bool loading)
 		break;
 	case RiftPlace:
 		Manager::ChangeScene<Rift>(fade > 0.0f ? fade : 0.8f);
+		break;
+	case CavePlace:
+		Interior::SetHouse(4);
+		Manager::ChangeScene<Interior>(fade > 0.0f ? fade : 0.6f);
 		break;
 	case HouseA:
 	case HouseB:
@@ -125,7 +131,7 @@ void World::Resume(float fade)
 	s_Spawn = -1;
 	s_ResumePending = true;
 	int place = s_Resume.place;
-	if (place < TownPlace || place > RiftPlace || place == SealGate) place = TownPlace;
+	if (place < TownPlace || place > CavePlace || place == SealGate) place = TownPlace;
 	ChangeTo(place, fade, true);
 }
 
@@ -156,6 +162,8 @@ const char* World::ExitPrompt(int place, int spawn)
 {
 	if (spawn == 51 || spawn == 53) return "ŠO‚Öo‚é";   // ŒğˆÕ“ss‚Ì‰Æ‚Ì’† ¨ ŠO
 	if (spawn == 12) return "Œ³‚Ì¢ŠE‚Ö–ß‚é";            // ‹·ŠÔ‚Ì¢ŠE ¨ X‚ÌŒÃ‚¢Õ’d
+	if (spawn == 13) return "X‚Ö–ß‚é";                  // ‰B‚µ“´ŒA ¨ X
+	if (place == CavePlace) return "‰B‚µ“´ŒA‚Ö“ü‚é";
 	if (place == ForestPlace) return "[‚¢X‚Ö“ü‚é";
 	if (place == SealGate) return "••ˆó‚Ì–å‚ğ‚­‚®‚é";
 	if (place == CityPlace) return "“Œ‚ÌŠX“¹‚Ö(ŒğˆÕ“ssƒŠ[ƒxƒ‹ƒg)";

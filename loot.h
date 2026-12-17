@@ -4,6 +4,8 @@
 //   - •ó” (1`9): ŠJ‚¯‚é‚Æ’†g‚ªè‚É“ü‚éBŠJ‚¯‚½” ‚ÍŠJ‚¢‚½‚Ü‚Ü(“ñ“x‚Ææ‚ê‚È‚¢)
 //   - ’IEŒË’IE–Ø” (’T‚·): ¬‚³‚È•ñVBˆê“x’T‚µ‚½‚çu‚à‚¤‰½‚à‚È‚¢v
 //   - –{Eè†(“Ç‚Ş)EQ°‚È‚Ç(Œ©‚é): ‰½“x‚Å‚à“Ç‚ß‚éB¢ŠE‚Ì‚±‚Æ‚ª­‚µ‚¸‚Â•ª‚©‚é
+//   - Ì‚ê‚éêŠ(60`79): zÎ‚ÌŠâE—ì–ØE¯‹ûB‚»‚ÌêŠ‚É—ˆ‚é‚½‚Ñ‚É1‰ñ‚¸‚ÂÌ‚ê‚é(ƒZ[ƒu‚É‚Íc‚³‚È‚¢)
+//   - 48: ˆË—Šu‘Œ´‚É–°‚é•óv‚Ì•ó‚ÌêŠ(ˆË—Š‚ğó‚¯‚Ä‚¢‚éŠÔ‚¾‚¯Œ@‚ê‚é)
 #pragma once
 
 class Loot
@@ -31,4 +33,15 @@ public:
 	static const Entry* Find(int id);
 	static const char* Prompt(const Entry& e, bool looted);   // uE ŠJ‚¯‚év‚È‚Ç
 	static bool IsChest(int id) { return id >= 1 && id <= 9; }
+
+	// ---- ‘fŞ‚ÌÌ‚ê‚éêŠ(60`69 “SzÎ / 70`74 —ì–Ø‚Ì÷”ç / 75`79 ¯‹û‚ÌŒ‹») ----
+	enum { GatherFirst = 60, GatherLast = 79, TreasureId = 48 };
+	static bool IsGatherPoint(int id) { return id >= GatherFirst && id <= GatherLast; }
+	static int GatherMaterial(int id);              // Progress::Material(Ì‚ê‚éêŠ‚Å‚È‚¯‚ê‚Î -1)
+	static bool IsGathered(int id);                 // ‚±‚ÌêŠ‚É—ˆ‚Ä‚©‚çA‚à‚¤Ì‚Á‚½‚©
+	static void MarkGathered(int id);
+	static void ResetGathered();                    // êŠ‚ğˆÚ‚é‚½‚Ñ‚ÉŒÄ‚Ô(‚Ü‚½Ì‚ê‚é‚æ‚¤‚É‚È‚é)
+
+private:
+	static bool s_Gathered[GatherLast - GatherFirst + 1];
 };
