@@ -66,6 +66,21 @@ namespace
 		"u“Œ‚ÌŠX“¹‚Í—Î‚Ì‚½‚ßA“–•ª‚Ì‚ ‚¢‚¾’Ês~‚ß‚Æ‚·‚éB@ƒŠ[ƒxƒ‹ƒg‰q•º‘àv",
 		nullptr,
 	};
+	// ---- — ƒ{ƒXE‹·ŠÔ‚Ì¢ŠE ----
+	const char* const kRiftTablet1[] =
+	{
+		"Ó‚¯‚½Î”ÂB¯‚Ì‚æ‚¤‚È•¶š‚ª‚Ü‚ê‚Ä‚¢‚éB",
+		"u‚±‚±‚Í‚Ì—¬‚ê‚©‚ç‚±‚Ú‚ê—‚¿‚½êŠB–Å‚Ñ‚½‘‚Ì‹L‰¯‚ªAŒ‹»‚Æ‚È‚Á‚Ä•Y‚¤v",
+		"uO‚Â‚Ì‹L‰¯‚ğ¯‚ÌÕ’d‚ÖŠÒ‚¹B‚³‚·‚ê‚ÎA¯‘š‚Ìˆß‚ª—·l‚ğç‚é‚¾‚ë‚¤v",
+		nullptr,
+	};
+	const char* const kRiftTablet2[] =
+	{
+		"”¼‚Î’ˆ‚É•‚‚¢‚½Î”ÂB",
+		"u‹•–³‚ÌŒ•¹‚ÍA‚©‚Â‚Ä‰¤‘Å‹­‚ÌŒ•m‚¾‚Á‚½Bƒ‹ƒCƒ“‚ğa‚é‚½‚ß‚ÉA©‚ç‹•–³‚Ö‘Â‚¿‚½‚Ì‚¾v",
+		"u‚»‚ÌŒ•‚ğŒp‚®Ò‚æB‹•–³‚É“Û‚Ü‚ê‚é‚ÈB‚¨‘O‚É‚ÍA‹A‚é“”‚ª‚ ‚é‚Ì‚¾‚©‚çv",
+		nullptr,
+	};
 	const char* const kUnfinishedSword[] =
 	{
 		"ì‚è‚©‚¯‚ÌŒ•‚¾Bn‚É×‚©‚È•¶š‚ª‚Ü‚ê‚Ä‚¢‚éB",
@@ -109,6 +124,17 @@ namespace
 		{ 30, Loot::Kind::Search, "Œõ‚éÎ", 0, 0, 0, nullptr },
 		{ 31, Loot::Kind::Search, "Œõ‚éÎ", 0, 0, 0, nullptr },
 		{ 32, Loot::Kind::Read, "•Â‚´‚³‚ê‚½“Œ–å", 0, 0, 0, kEastGateNotice },
+		// — ƒ{ƒX(••ˆó‚ÌŒ‡•ĞEŒÃ‚¢Õ’d)B’†g‚Í TownUI ‚ªó‚¯‚Â
+		{ 33, Loot::Kind::Search, "ŒÃ–Ø‚Ì‚¤‚ë", 0, 0, 0, nullptr },
+		{ 34, Loot::Kind::Look, "ŒÃ‚¢Õ’d", 0, 0, 0, nullptr },
+		// ‹·ŠÔ‚Ì¢ŠE(‹L‰¯‚ÌŒ‹»E¯‚ÌÕ’dEÎ”Â)
+		{ 35, Loot::Kind::Search, "‹L‰¯‚ÌŒ‹»", 0, 0, 0, nullptr },
+		{ 36, Loot::Kind::Search, "‹L‰¯‚ÌŒ‹»", 0, 0, 0, nullptr },
+		{ 37, Loot::Kind::Search, "‹L‰¯‚ÌŒ‹»", 0, 0, 0, nullptr },
+		{ 38, Loot::Kind::Look, "¯‚ÌÕ’d", 0, 0, 0, nullptr },
+		{ 7, Loot::Kind::Chest, "•ó” ", 500, 0, 3, nullptr },    // ‹·ŠÔ‚Ì¢ŠE: –k‚Ì•‚“‡(•ó” ‚Ì”Ô†‚Í 1`9)
+		{ 46, Loot::Kind::Read, "Ó‚¯‚½Î”Â", 0, 0, 0, kRiftTablet1 },
+		{ 47, Loot::Kind::Read, "•‚‚©‚ÔÎ”Â", 0, 0, 0, kRiftTablet2 },
 	};
 }
 
@@ -129,6 +155,8 @@ const char* Loot::Prompt(const Entry& e, bool looted)
 	case Kind::Read:  return "“Ç‚Ş";
 	default:
 		if (e.id >= 27 && e.id <= 31) return looted ? nullptr : "E‚¤";   // Œõ‚éÎ‚ÍE‚Á‚½‚çÁ‚¦‚é
+		if (e.id == 33) return looted ? nullptr : "è‚ğ“ü‚ê‚é";            // ••ˆó‚ÌŒ‡•Ğ
+		if (e.id >= 35 && e.id <= 37) return looted ? nullptr : "E‚¤";   // ‹L‰¯‚ÌŒ‹»
 		return "’²‚×‚é";
 	}
 }

@@ -6,8 +6,10 @@
 #include "forest.h"
 #include "interior.h"
 #include "city.h"
+#include "rift.h"
 
 #include "Player.h"
+#include "loadingScreen.h"
 
 int World::s_Spawn = -1;
 int World::s_Here = -1;
@@ -36,11 +38,24 @@ namespace
 		{ 51, 12.0f, 12.7f, XM_PI },           // ŒğˆÕ“ss: h‰®‚Ì‘O(‚‘ä‚Ìã)
 		{ 52, 0.0f, -1.4f, 0.0f },             // El‚Ì‰Æ‚Ì’†
 		{ 53, -35.0f, 12.8f, XM_PI },          // ŒğˆÕ“ss: El‚Ì‰Æ‚Ì‘O
+		{ 11, -20.0f, 25.0f, 0.0f },           // X: ŒÃ‚¢Õ’d‚Ì‘O(— ƒ{ƒXí‚ÌŒãBÕ’d‚Ì•û‚ğŒü‚­)
+		{ 12, -20.0f, 32.6f, XM_PI },          // X: ‹·ŠÔ‚Ì”à‚Ì‘O(‹·ŠÔ‚Ì¢ŠE‚©‚ç–ß‚Á‚½)
+		{ 60, 0.0f, -11.0f, 0.0f },            // ‹·ŠÔ‚Ì¢ŠE: ”à‚Ì‘O‚Ì•‚“‡
 	};
 }
 
-void World::ChangeTo(int place, float fade)
+namespace
 {
+	bool IsHouse(int place)
+	{
+		return place == World::HouseA || place == World::HouseB || place == World::HouseC || place == World::HouseD;
+	}
+}
+
+void World::ChangeTo(int place, float fade, bool loading)
+{
+	// ƒGƒŠƒA‚ğˆÚ‚é‚Íƒ[ƒh‰æ–Ê(‰Æ‚Ìo“ü‚è‚Í’Z‚¢ˆÃ“]‚¾‚¯)
+	if (loading) LoadingScreen::RequestPlace(place);
 	switch (place)
 	{
 	case ForestPlace:
@@ -48,6 +63,9 @@ void World::ChangeTo(int place, float fade)
 		break;
 	case CityPlace:
 		Manager::ChangeScene<City>(fade > 0.0f ? fade : 0.7f);
+		break;
+	case RiftPlace:
+		Manager::ChangeScene<Rift>(fade > 0.0f ? fade : 0.8f);
 		break;
 	case HouseA:
 	case HouseB:
@@ -67,7 +85,9 @@ void World::Go(int place, int spawn)
 	if (Manager::IsChangingScene()) return;
 	s_Spawn = spawn;
 	s_ResumePending = false;
-	ChangeTo(place, 0.0f);
+	// ‚Ç‚±‚ÖˆÚ‚é‚àƒ[ƒh‰æ–Ê(‰Æ‚Ìo“ü‚è‚Í’Z‚ß)
+	ChangeTo(place, 0.0f, true);
+	if (IsHouse(place) || IsHouse(s_Here)) LoadingScreen::SetQuick(true);
 }
 
 void World::CaptureLocation()
@@ -98,14 +118,15 @@ void World::Resume(float fade)
 {
 	if (!HasResume())
 	{
+		LoadingScreen::RequestPlace(TownPlace);
 		Manager::ChangeScene<Town>(fade);
 		return;
 	}
 	s_Spawn = -1;
 	s_ResumePending = true;
 	int place = s_Resume.place;
-	if (place < TownPlace || place > HouseD || place == SealGate) place = TownPlace;
-	ChangeTo(place, fade);
+	if (place < TownPlace || place > RiftPlace || place == SealGate) place = TownPlace;
+	ChangeTo(place, fade, true);
 }
 
 bool World::TakeSpawn(Vector3& outPosition, float& outYaw)
@@ -134,9 +155,11 @@ bool World::TakeSpawn(Vector3& outPosition, float& outYaw)
 const char* World::ExitPrompt(int place, int spawn)
 {
 	if (spawn == 51 || spawn == 53) return "ŠO‚Öo‚é";   // ŒğˆÕ“ss‚Ì‰Æ‚Ì’† ¨ ŠO
+	if (spawn == 12) return "Œ³‚Ì¢ŠE‚Ö–ß‚é";            // ‹·ŠÔ‚Ì¢ŠE ¨ X‚ÌŒÃ‚¢Õ’d
 	if (place == ForestPlace) return "[‚¢X‚Ö“ü‚é";
 	if (place == SealGate) return "••ˆó‚Ì–å‚ğ‚­‚®‚é";
 	if (place == CityPlace) return "“Œ‚ÌŠX“¹‚Ö(ŒğˆÕ“ssƒŠ[ƒxƒ‹ƒg)";
+	if (place == RiftPlace) return "‹·ŠÔ‚Ì”à‚ğ‚­‚®‚é";
 	if (spawn == 41) return "‘Œ´‚Ö–ß‚é";
 	if (place == HouseA || place == HouseB || place == HouseC || place == HouseD) return "“ü‚é";
 	if (spawn == 1) return "‘Œ´‚Ö–ß‚é";

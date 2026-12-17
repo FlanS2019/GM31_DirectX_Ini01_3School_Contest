@@ -136,7 +136,8 @@ public:
 
 	static bool IsSpace() { return s_Space; }
 
-	enum Theme { ThemeSeal = 0, ThemeRuins = 1, ThemeForge = 2 };
+	// 3 = 虚無の祭壇(裏ボス戦): 最初から星の海に浮かぶ浮島。黒い渦と紫の結界
+	enum Theme { ThemeSeal = 0, ThemeRuins = 1, ThemeForge = 2, ThemeVoid = 3 };
 	static void SetTheme(int theme) { s_Theme = theme; }
 	static int GetTheme() { return s_Theme; }
 	// 奥の門と重なる柱は置かない(エリア1・2)

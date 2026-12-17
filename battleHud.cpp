@@ -479,11 +479,11 @@ void BattleHud::DrawPhaseText()
 		{
 			float y = 250.0f;
 			Hud::DrawLine(centerX - 260.0f * ca, y + 8.0f, centerX + 260.0f * ca, y + 8.0f, 2.0f, 0.85f, 0.35f, 0.12f, 0.9f * ca);
-			Hud::DrawTextColor(GameFlow::GetAreaLabel(stage), centerX, y + 18.0f, 40.0f, 1, 0.95f, 0.55f, 0.25f, ca, 1);
-			Hud::DrawTextColor(GameFlow::GetAreaName(stage), centerX + 2.0f, y + 72.0f, 62.0f, 1, 0.0f, 0.0f, 0.0f, 0.8f * ca, 0);
-			Hud::DrawTextColor(GameFlow::GetAreaName(stage), centerX, y + 70.0f, 62.0f, 1, 0.97f, 0.94f, 0.88f, ca, 0);
+			Hud::DrawTextColor(Battle::GetAreaLabelText(), centerX, y + 18.0f, 40.0f, 1, 0.95f, 0.55f, 0.25f, ca, 1);
+			Hud::DrawTextColor(Battle::GetAreaNameText(), centerX + 2.0f, y + 72.0f, 62.0f, 1, 0.0f, 0.0f, 0.0f, 0.8f * ca, 0);
+			Hud::DrawTextColor(Battle::GetAreaNameText(), centerX, y + 70.0f, 62.0f, 1, 0.97f, 0.94f, 0.88f, ca, 0);
 			Hud::DrawLine(centerX - 260.0f * ca, y + 152.0f, centerX + 260.0f * ca, y + 152.0f, 2.0f, 0.85f, 0.35f, 0.12f, 0.9f * ca);
-			Hud::DrawTextAlpha(GameFlow::GetObjective(stage), centerX, y + 168.0f, 26.0f, true, 0.9f * ca);
+			Hud::DrawTextAlpha(Battle::GetObjectiveText(), centerX, y + 168.0f, 26.0f, true, 0.9f * ca);
 		}
 
 		// 仕様書19.1: 「BATTLE START」
@@ -524,8 +524,26 @@ void BattleHud::DrawPhaseText()
 		float a = Saturate((t - Battle::kAreaClearTextTime) / 0.5f);
 		if (a <= 0.0f) return;
 		Hud::DrawFilledRect(0.0f, SCREEN_HEIGHT * 0.5f - 200.0f, (float)SCREEN_WIDTH, 560.0f, 0.0f, 0.0f, 0.0f, 0.5f * a);
-		Hud::DrawTextColor("STAGE CLEAR", centerX, SCREEN_HEIGHT * 0.5f - 190.0f, 110.0f, 1, 1.0f, 0.90f, 0.70f, a, 1);
 		char buf[160];
+		if (Battle::IsSecret())
+		{
+			// 裏ボス撃破: 報酬の一覧
+			Hud::DrawTextColor("SECRET BOSS DEFEATED", centerX, SCREEN_HEIGHT * 0.5f - 190.0f, 92.0f, 1, 0.75f, 0.88f, 1.0f, a, 1);
+			Hud::DrawTextAlpha("虚無の剣聖を討ち果たした", centerX, SCREEN_HEIGHT * 0.5f - 60.0f, 34.0f, true, a);
+			Hud::DrawTextColor("限定の剣「虚空剣ヌル」　虚ろの鍵　称号「虚無を斬りし者」　ルーン", centerX, SCREEN_HEIGHT * 0.5f - 6.0f, 26.0f, 1,
+				0.80f, 0.70f, 1.0f, a, 2);
+			Player* hp = Manager::GetGameObject<Player>();
+			if (hp)
+			{
+				int sec = (int)Battle::GetBattleTime();
+				sprintf_s(buf, "時間 %d:%02d    最大コンボ %d    被ダメージ %d    パリィ %d    回避 %d",
+					sec / 60, sec % 60, hp->GetMaxCombo(), (int)hp->GetDamageTaken(), hp->GetParryCount(), hp->GetDodgeSuccessCount());
+				Hud::DrawTextAlpha(buf, centerX, SCREEN_HEIGHT * 0.5f + 50.0f, 26.0f, true, 0.9f * a);
+			}
+			DrawEndMenu(a);
+			return;
+		}
+		Hud::DrawTextColor("STAGE CLEAR", centerX, SCREEN_HEIGHT * 0.5f - 190.0f, 110.0f, 1, 1.0f, 0.90f, 0.70f, a, 1);
 		sprintf_s(buf, "%s  %s  突破", GameFlow::GetAreaLabel(stage), GameFlow::GetAreaName(stage));
 		Hud::DrawTextAlpha(buf, centerX, SCREEN_HEIGHT * 0.5f - 40.0f, 32.0f, true, a);
 		Hud::DrawTextColor("封印の核を取り戻した　　報酬 150 ルーン ＋ 帰還報酬 100 ルーン", centerX, SCREEN_HEIGHT * 0.5f + 4.0f, 26.0f, 1,
@@ -593,7 +611,7 @@ void BattleHud::DrawPhaseText()
 		int sec = (int)Battle::GetBattleTime();
 		char buf[160];
 		sprintf_s(buf, "%s  %s    戦闘時間 %d:%02d    最大コンボ %d",
-			GameFlow::GetAreaLabel(stage), GameFlow::GetAreaName(stage), sec / 60, sec % 60, player->GetMaxCombo());
+			Battle::GetAreaLabelText(), Battle::GetAreaNameText(), sec / 60, sec % 60, player->GetMaxCombo());
 		Hud::DrawTextAlpha(buf, centerX, SCREEN_HEIGHT * 0.5f + 30.0f, 26.0f, true, a);
 
 		sprintf_s(buf, "被ダメージ %d    パリィ成功 %d    回避成功 %d",

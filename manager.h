@@ -22,6 +22,9 @@ private:
 
 	static bool m_Paused;
 
+	// DREADBLADE: 次のシーンへ入れ替える(loading = ロード画面の後ろで。フェードインはロード画面が受け持つ)
+	static void SwapScene(bool loading);
+
 public:
 	static void Init();
 	static void Uninit();

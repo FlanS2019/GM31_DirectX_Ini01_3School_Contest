@@ -11,6 +11,7 @@
 #include "title.h"  // DREADBLADE: 起動直後はタイトル画面
 #include "propModel.h"
 #include "fireFx.h"
+#include "loadingScreen.h" // DREADBLADE: ロード画面
 #include <cmath> // STEP51: tanf/atanf for the culling cone
 
 namespace
@@ -120,6 +121,18 @@ void Manager::Update()
 
 	Input::Update();
 
+	// DREADBLADE: ロード画面。出ている間はシーンも物も止める(読み込みはロード画面が出きってから)
+	if (LoadingScreen::IsActive() || LoadingScreen::IsRequested()) LoadingScreen::Update(dt);
+	if (LoadingScreen::IsActive())
+	{
+		if (LoadingScreen::WantsLoad())
+		{
+			if (m_NextScene != nullptr) SwapScene(true);
+			LoadingScreen::OnLoaded();
+		}
+		if (LoadingScreen::BlocksGame()) return;
+	}
+
 	if (m_Scene != nullptr)
 	{
 		m_Scene->Update();
@@ -154,11 +167,30 @@ void Manager::Update()
 		}
 	}
 
-	if (m_NextScene != nullptr)
+	if (m_NextScene != nullptr && !LoadingScreen::IsActive())
 	{
 		m_ChangeTime -= dt;
 
 		if (m_ChangeTime < 0.0f)
+		{
+			// DREADBLADE: ロード画面を頼まれていれば、まずそれを出しきってから読み込む
+			if (LoadingScreen::IsRequested()) LoadingScreen::Start();
+			else SwapScene(false);
+		}
+	}
+	else if (m_FadeInTimer > 0.0f)
+	{
+		m_FadeInTimer -= dt;
+		if (m_FadeInTimer < 0.0f) m_FadeInTimer = 0.0f;
+	}
+
+	// 頼まれたのにシーンが切り替わらなかった(切り替え中だった等): 取り消す
+	if (LoadingScreen::IsRequested() && m_NextScene == nullptr && !LoadingScreen::IsActive()) LoadingScreen::CancelRequest();
+}
+
+void Manager::SwapScene(bool loading)
+{
+	{
 		{
 			if (m_Scene != nullptr)
 			{
@@ -184,19 +216,14 @@ void Manager::Update()
 			// (フェードイン)。合計時間はこの時点でスナップショットして
 			// おき、フェードイン中に別のChangeScene<T>()が呼ばれて
 			// m_ChangeTotalTimeが上書きされても影響を受けないようにする。
-			m_FadeInDuration = m_ChangeTotalTime;
-			m_FadeInTimer = m_ChangeTotalTime;
+			m_FadeInDuration = loading ? 0.0f : m_ChangeTotalTime;
+			m_FadeInTimer = loading ? 0.0f : m_ChangeTotalTime;   // ロード画面の時は、ロード画面が消えていくのがフェードイン
 
 			m_Scene = m_NextScene;
 			m_Scene->Init();
 
 			m_NextScene = nullptr;
 		}
-	}
-	else if (m_FadeInTimer > 0.0f)
-	{
-		m_FadeInTimer -= dt;
-		if (m_FadeInTimer < 0.0f) m_FadeInTimer = 0.0f;
 	}
 }
 
@@ -227,6 +254,18 @@ float Manager::GetFadeAlpha()
 void Manager::Draw()
 {
 	Renderer::Begin();
+
+	// DREADBLADE: ロード画面が画面を覆いきっている間は、後ろのシーンを描かない
+	const float loadingAlpha = LoadingScreen::GetAlpha(GetFadeAlpha());
+	if (loadingAlpha >= 0.999f)
+	{
+		Renderer::BlitSceneToBackBuffer();
+		Hud::Begin();
+		LoadingScreen::Draw(1.0f);
+		Hud::End();
+		Renderer::End();
+		return;
+	}
 
 	Camera* camera = GetGameObject<Camera>();
 
@@ -298,6 +337,14 @@ void Manager::Draw()
 #else
 	bool showFps = false;
 #endif
+	// DREADBLADE: ロード画面(出てくる途中・消えていく途中は、シーンの上に重ねる)
+	if (loadingAlpha > 0.0f)
+	{
+		Hud::Begin();
+		LoadingScreen::Draw(loadingAlpha);
+		Hud::End();
+	}
+
 	if (showFps)
 	{
 		char fpsBuf[32];

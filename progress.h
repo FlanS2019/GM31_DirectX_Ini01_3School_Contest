@@ -21,6 +21,7 @@ public:
 		BlackCleaver,// •“S‚Ì‘åŒ•: ‘åŒ•‚ÌãˆÊ(••ˆó‚ÌŠÔ‚ÖŒü‚©‚¤ ‚É“ü‰×)
 		HolySword,   // ¹Œ•ƒAƒXƒgƒŒƒA: ŒðˆÕ“sŽs‚ÌÅãˆÊ‚ÌŒ•(ƒ‰ƒXƒ{ƒXíŒü‚¯)
 		SiegeBlade,  // ”jé‚Ì‘åŒ•: ŒðˆÕ“sŽs‚ÌÅãˆÊ‚Ì‘åŒ•(ƒ‰ƒXƒ{ƒXíŒü‚¯)
+		VoidSword,   // ‹•‹óŒ•ƒkƒ‹: — ƒ{ƒXu‹•–³‚ÌŒ•¹v‚ð“|‚·‚ÆŽè‚É“ü‚éŒÀ’è‚ÌŒ•(“X‚É‚Í•À‚Î‚È‚¢)
 		WeaponCount
 	};
 	struct WeaponInfo
@@ -51,6 +52,7 @@ public:
 		KnightPlate,         // ‹RŽm‚ÌŠZ
 		DragonScale,         // —³—Ø‚ÌŠZ(ŒðˆÕ“sŽs)
 		HolyPlate,           // ¹‹RŽm‚ÌŠZ(ŒðˆÕ“sŽsEƒ‰ƒXƒ{ƒXíŒü‚¯)
+		StarCloak,           // ¯‘š‚ÌŠO“…: ‹·ŠÔ‚Ì¢ŠE‚ÌÕ’d‚ÅŽè‚É“ü‚éŒÀ’è‚Ì–h‹ï(“X‚É‚Í•À‚Î‚È‚¢)
 		ArmorCount
 	};
 	struct ArmorInfo
@@ -118,6 +120,7 @@ private:
 	static int s_WeaponLevel[WeaponCount];   // ’b–è‰®‚Å’b‚¦‚½’iŠK(0`kMaxWeaponLevel)
 	static bool s_SpecialOwned[SpecialCount];
 	static int s_SpecialSelected;
+	static int s_Outfit;                    // ŠOŒ©: 0 = –h‹ï‚ÌŒ©‚½–Ú / 1 = •“S‚ÌÅIŒ`‘Ô(ƒ‰ƒXƒ{ƒX‚ð“|‚·‚Æ‘I‚×‚é)
 	static int s_ArmorEquipped;
 	static int s_Story;
 	static bool s_MayorHeard[Ending + 1];  // ‚»‚Ì’iŠK‚Ì’¬’·‚Ì˜b‚ð•·‚¢‚½‚©(•ñV‚Ì“ñdŽó‚¯Žæ‚è–hŽ~‚É‚àŽg‚¤)
@@ -211,6 +214,12 @@ public:
 	static void SelectSpecial(int sp) { if (IsSpecialOwned(sp)) s_SpecialSelected = sp; }
 	static const SpecialInfo& GetSpecialInfo(int sp);
 
+	// ŠOŒ©(Œ©‚½–Ú‚¾‚¯B«”\‚Í‘•”õ’†‚Ì–h‹ï‚Ì‚Ü‚Ü)B–h‹ï‰®‚ÅØ‚è‘Ö‚¦‚é
+	enum Outfit { OutfitArmor = 0, OutfitAwakened = 1 };
+	static bool IsAwakenedOutfitUnlocked() { return s_Story >= Ending; }
+	static int GetOutfit() { return (s_Outfit == OutfitAwakened && IsAwakenedOutfitUnlocked()) ? OutfitAwakened : OutfitArmor; }
+	static void SetOutfit(int outfit) { s_Outfit = (outfit == OutfitAwakened && IsAwakenedOutfitUnlocked()) ? OutfitAwakened : OutfitArmor; }
+
 	// •¨Œê
 	static int GetStory() { return s_Story; }
 	static void SetStory(int story) { if (story > s_Story) s_Story = story; }
@@ -220,6 +229,20 @@ public:
 	static bool CanDepart() { return s_Story >= ToStage1 && s_Story < Ending; }
 	// Œ»Ý‚Ì–Ú“I(’¬‚Ì‰æ–Ê¶ã‚Éo‚·)
 	static const char* GetObjective();
+
+	// ---- — ƒ{ƒXE•Ê‚Ì¢ŠE(’Ç‰Á‰üCEÅI‹­‰»ŽwŽ¦‘ 9Í)Bˆó‚Í looted ‚Ì”Ô†‚ðŽg‚¤(ƒZ[ƒu‚É‚»‚Ì‚Ü‚ÜŽc‚é) ----
+	enum SecretFlag
+	{
+		FlagShardForest = 33,   // ••ˆó‚ÌŒ‡•Ð: X‚ÌŒÃ–Ø‚Ì‚¤‚ë(’Tõ)
+		FlagKidReward = 40,     // ••ˆó‚ÌŒ‡•Ð: ŒðˆÕ“sŽs‚Ì­”NƒeƒBƒ€‚Ì‚¨—ç(ƒTƒuƒNƒGƒXƒg)
+		FlagShardElite = 42,    // ••ˆó‚ÌŒ‡•Ð: X‚ÌƒSƒuƒŠƒ“‰¤‚ð“|‚µ‚½(“Á’è‚Ì“G‚Ì“¢”°)
+		FlagSecretBoss = 43,    // — ƒ{ƒXu‹•–³‚ÌŒ•¹v‚ð“|‚µ‚½(‹•‹óŒ•E‹•‚ë‚ÌŒ®EÌ†)
+		FlagRiftArmor = 45,     // ‹·ŠÔ‚Ì¢ŠE‚ÌÕ’d‚Å¯‘š‚ÌŠO“…‚ðŽó‚¯Žæ‚Á‚½
+	};
+	static int GetShardCount() { return (IsLooted(FlagShardForest) ? 1 : 0) + (IsLooted(FlagKidReward) ? 1 : 0) + (IsLooted(FlagShardElite) ? 1 : 0); }
+	static bool HasVoidKey() { return IsLooted(FlagSecretBoss); }       // ‹·ŠÔ‚Ì¢ŠE‚Ös‚¯‚é
+	static const char* GetTitle() { return HasVoidKey() ? "‹•–³‚ðŽa‚è‚µŽÒ" : nullptr; }   // Ì†
+	static int GetRiftCrystalCount() { return (IsLooted(35) ? 1 : 0) + (IsLooted(36) ? 1 : 0) + (IsLooted(37) ? 1 : 0); }
 
 	// ’Tõ: ˆê“xŽæ‚Á‚½•¨‚Í“ñ“x‚ÆŽæ‚ê‚È‚¢ / –K‚ê‚½êŠ
 	static bool IsLooted(int id) { return id >= 0 && id < 64 && s_Looted[id]; }

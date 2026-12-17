@@ -1,6 +1,8 @@
 // battleSound.cpp
 #include "main.h"
 #include "battleSound.h"
+#include "areaSound.h"
+#include "battle.h"
 #include "audio.h"
 #include "manager.h"
 #include "soundManager.h"
@@ -104,6 +106,12 @@ void BattleBgm::Init()
 	else if (GameFlow::GetStage() == GameFlow::Final) stagePath = "audio\\BGM\\final_boss.mp3";
 
 	const char* path = ResolvePath(stagePath, "audio\\BGM\\battle.mp3");
+	if (Battle::IsSecret())
+	{
+		// 裏ボス戦: 「降臨せし破滅の象徴」(名前の一部で探す。無ければラスボスの曲)
+		static char secretPath[MAX_PATH];
+		if (AreaSound::FindFile("audio\\BGM", "降臨せし破滅", secretPath, MAX_PATH)) path = secretPath;
+	}
 	if (!path) path = ResolvePath("audio\\BGM\\bgm.wav", nullptr);
 	if (!path) return;
 

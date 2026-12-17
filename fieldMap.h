@@ -18,6 +18,8 @@ public:
 	static void OpenChest(int id);
 	static void ResetChestAnims();
 	static void UpdateChestAnims(float dt);
+	// 裏ボス・狭間の世界: 祭壇の欠片の光・狭間の扉の渦(町・森・狭間の世界の描画で呼ぶ)
+	static void DrawSecretFx(const PropLayout& layout, float time);
 	// 夕暮れの空のドーム。カメラについて動かし、深度は書かない(どこまで歩いても空が途切れない)
 	static void DrawSkyDome(const XMFLOAT3& eye);
 	static constexpr float kOutdoorFarClip = 240.0f;   // 町・草原・森の描画距離(空のドームと大岩が見える距離)

@@ -36,6 +36,7 @@ public:
 		DepartConfirm,
 		InnRest,         // 宿屋で休む(記録する)
 		KidReward,       // 少年ティムのお礼(光る石を全部届けた)
+		SecretConfirm,   // 古い祭壇: 欠片がそろった → 裏ボスへ挑むか確かめる
 	};
 
 	struct Line
@@ -76,6 +77,7 @@ private:
 	int m_DepartSel = 1;
 	int m_DebugSel = 0;
 	bool m_DepartFromGate = false;   // 森の奥の封印の門から(false = 町の門番の近道)
+	bool m_DepartSecret = false;     // 古い祭壇: 裏ボス「虚無の剣聖」へ挑む確認
 
 	// 画面中央の通知
 	char m_Notice[96] = {};
@@ -93,6 +95,7 @@ private:
 
 	void FindInteraction();
 	void Interact(int index);
+	bool InteractSecret(int id);   // 裏ボス・狭間の世界の調べ物(扱ったら true)
 	void DrawInteractPrompt();
 	void DrawItemNotices();
 	void DrawAreaTitle();

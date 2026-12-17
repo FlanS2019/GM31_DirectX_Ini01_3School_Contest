@@ -103,6 +103,10 @@ namespace
 			// •“S‚Ì°E‚·‚·‚¯‚½•Ç
 			if (floor) return XMFLOAT4(c.x * 0.55f, c.y * 0.50f, c.z * 0.47f, c.w);
 			return XMFLOAT4(c.x * 0.62f, c.y * 0.50f, c.z * 0.45f, c.w);
+		case Arena::ThemeVoid:
+			// ‹•–³‚ÌÕ’d: ‡‚ª‚©‚Á‚½•‚¢Î
+			if (floor) return XMFLOAT4(c.x * 0.62f, c.y * 0.55f, c.z * 0.90f, c.w);
+			return XMFLOAT4(c.x * 0.50f, c.y * 0.42f, c.z * 0.72f, c.w);
 		default:
 			return c;
 		}
@@ -122,7 +126,7 @@ void Arena::Init()
 	m_Layer = 0; // ‰F’ˆ‚Ì”wŒi‚ğˆê”Ô‰œ‚É•`‚­‚½‚ßA‘¼‚Ì3D•¨‘Ì‚æ‚èæ‚É•`‚­
 
 	// ••ˆó‚ÌŠÔ(ƒ‰ƒXƒ{ƒXí)‚ÍL‚¢“¬‹Zê‚É‚·‚é(’Ç‰Á‰üCEÅI‹­‰»w¦‘ 7Í)B°E‰E’ŒE•‚“‡E“®‚¯‚é”ÍˆÍ‚ª‚Ü‚Æ‚ß‚ÄL‚ª‚é
-	s_Size = (s_Theme == ThemeSeal) ? 1.5f : 1.0f;
+	s_Size = (s_Theme == ThemeSeal || s_Theme == ThemeVoid) ? 1.5f : 1.0f;
 	s_Space = false;
 	s_SpaceFade = 0.0f;
 	s_PlayRadius = (Arena::kPlayRadius * Arena::GetSize());
@@ -136,6 +140,19 @@ void Arena::Init()
 	BuildPillars();
 	BuildBackdrop();
 	BuildSpace();
+
+	if (s_Theme == ThemeVoid)
+	{
+		// ‹•–³‚ÌÕ’d: Å‰‚©‚ç¯‚ÌŠC‚É•‚‚©‚Ô•‚“‡(•ö‚ê‚é‰‰o‚Í–³‚µ)
+		std::vector<Tile> island;
+		for (const Tile& t : m_Tiles) if (t.island) island.push_back(t);
+		m_Tiles.swap(island);
+		m_Switched = true;
+		s_Space = true;
+		m_TransitionTime = 100.0f;   // “]ˆÚ‚Í‚Æ‚Á‚­‚ÉI‚í‚Á‚½‚±‚Æ‚É‚·‚é(¯‹ó‚àŒ‹ŠE‚à‚·‚®Œ©‚¦‚é)
+		s_SpaceFade = 1.0f;
+		s_PlayRadius = Arena::kSpacePlayRadius * Arena::GetSize();
+	}
 }
 
 void Arena::Uninit()
@@ -370,7 +387,7 @@ void Arena::BuildSpace()
 	}
 
 	// ¯‰_: ”¼“§–¾‚Ì‘å‚«‚ÈƒuƒƒbƒN‚Ì‰ò
-	const XMFLOAT3 nebulaColors[5] =
+	XMFLOAT3 nebulaColors[5] =
 	{
 		XMFLOAT3(0.55f, 0.15f, 0.75f),
 		XMFLOAT3(0.15f, 0.35f, 0.85f),
@@ -378,6 +395,15 @@ void Arena::BuildSpace()
 		XMFLOAT3(0.10f, 0.60f, 0.70f),
 		XMFLOAT3(0.45f, 0.20f, 0.85f),
 	};
+	if (s_Theme == ThemeVoid)
+	{
+		// ‹•–³‚ÌÕ’d: [‚¢‡‚ÆÂ”’‚¢¯‰_
+		nebulaColors[0] = XMFLOAT3(0.60f, 0.10f, 0.95f);
+		nebulaColors[1] = XMFLOAT3(0.25f, 0.45f, 1.00f);
+		nebulaColors[2] = XMFLOAT3(0.75f, 0.20f, 0.80f);
+		nebulaColors[3] = XMFLOAT3(0.30f, 0.75f, 0.95f);
+		nebulaColors[4] = XMFLOAT3(0.40f, 0.10f, 0.70f);
+	}
 	const Vector3 nebulaDirs[5] =
 	{
 		Vector3(-0.30f, 0.45f, 0.85f),
@@ -634,8 +660,9 @@ void Arena::DrawSpaceSky()
 			* XMMatrixTranslation(b.position.x, b.position.y, b.position.z);
 		BlockMesh::Draw(world, XMFLOAT4(0.0f, 0.0f, 0.0f, b.color.w * fade), Scale3(b.emission, fade));
 	}
+	const bool voidSky = (s_Theme == ThemeVoid);
 	Vector3 sun = SunCenter();
-	for (int k = 0; k < 3; k++)
+	for (int k = 0; k < 3 && !voidSky; k++)
 	{
 		float s = 15.0f + k * 9.0f;
 		XMMATRIX world = XMMatrixScaling(s, s, s)
@@ -657,7 +684,44 @@ void Arena::DrawSpaceSky()
 		BlockMesh::Draw(world, XMFLOAT4(0.0f, 0.0f, 0.0f, 1.0f), Scale3(s.color, k));
 	}
 
+	// ---- ‹•–³‚ÌÕ’d: ‘¾—z‚Æ˜f¯‚Ì‘ã‚í‚è‚ÉA•‚¢‰Q‚Æ‰ñ‚éŒõ‚Ì‰~”Õ ----
+	if (voidSky)
+	{
+		Vector3 c = Normalized(Vector3(-0.35f, 0.42f, 0.84f)) * 112.0f;
+		Renderer::SetDepthEnable(false);
+		Renderer::SetATCEnable(false);
+		for (int k = 0; k < 3; k++)
+		{
+			float s = 26.0f + k * 12.0f;
+			XMMATRIX world = XMMatrixScaling(s, s, s) * XMMatrixRotationRollPitchYaw(0.6f * k + m_Time * 0.04f, 0.9f * k, 0.3f * k)
+				* XMMatrixTranslation(c.x, c.y, c.z);
+			BlockMesh::Draw(world, XMFLOAT4(0.0f, 0.0f, 0.0f, (0.18f - k * 0.05f) * fade), XMFLOAT3(0.60f * fade, 0.28f * fade, 1.2f * fade));
+		}
+		Renderer::SetDepthEnable(true);
+		BlockMesh::Begin();
+		for (int k = 0; k < 3; k++)
+		{
+			XMMATRIX world = XMMatrixScaling(12.0f, 12.0f, 12.0f) * XMMatrixRotationRollPitchYaw(0.7f * k, 0.5f * k + m_Time * 0.05f, 0.4f * k)
+				* XMMatrixTranslation(c.x, c.y, c.z);
+			BlockMesh::Draw(world, XMFLOAT4(0.0f, 0.0f, 0.0f, 1.0f));
+		}
+		XMMATRIX frame = XMMatrixRotationRollPitchYaw(1.15f, 0.0f, 0.25f) * XMMatrixTranslation(c.x, c.y, c.z);
+		for (int i = 0; i < 110; i++)
+		{
+			float h = Hash01(i, 701);
+			float r = 14.0f + h * 15.0f;
+			float a = (float)i / 110.0f * XM_2PI + m_Time * (0.06f + 0.30f * (1.0f - h));
+			float s = 1.0f + Hash01(i, 702) * 1.5f;
+			float hot = 1.0f - h;
+			XMMATRIX world = XMMatrixScaling(s, s * 0.35f, s) * XMMatrixRotationY(a * 2.0f)
+				* XMMatrixTranslation(sinf(a) * r, (Hash01(i, 703) - 0.5f) * 1.2f, cosf(a) * r) * frame;
+			BlockMesh::Draw(world, XMFLOAT4(0.0f, 0.0f, 0.0f, 1.0f),
+				XMFLOAT3((0.55f + 0.9f * hot) * fade, (0.30f + 0.8f * hot) * fade, (1.1f + 0.4f * hot) * fade));
+		}
+	}
+
 	// ---- 3) ‘¾—z ----
+	if (!voidSky)
 	{
 		XMMATRIX world = XMMatrixScaling(9.0f, 9.0f, 9.0f)
 			* XMMatrixRotationRollPitchYaw(0.5f, m_Time * 0.1f, 0.4f)
@@ -666,6 +730,7 @@ void Arena::DrawSpaceSky()
 	}
 
 	// ---- 4) ƒuƒƒbƒN‚Ì˜f¯(ƒŠƒ“ƒO•t‚«)‚ÆŒ ----
+	if (!voidSky)
 	{
 		Vector3 c = PlanetCenter();
 		XMMATRIX planetRot = XMMatrixRotationY(m_Time * 0.03f) * XMMatrixRotationRollPitchYaw(0.35f, 0.4f, 0.25f);
@@ -762,13 +827,16 @@ void Arena::DrawIsland()
 		float a = (float)i / (float)segments * XM_2PI;
 		float wave = 0.5f + 0.5f * sinf(m_Time * 3.0f - a * 4.0f);
 		float k = (0.45f + 0.9f * wave) * fade;
-		BlockMesh::DrawBox(XMFLOAT3(sinf(a) * r, 0.06f, cosf(a) * r), XMFLOAT3(1.45f, 0.08f, 0.10f), a,
-			XMFLOAT4(0.20f, 0.55f, 0.90f, 1.0f), XMFLOAT3(0.25f * k, 0.70f * k, 1.0f * k));
+		// Œ‹ŠE‚ÌF: ‚Ó‚Â‚¤‚ÍÂA‹•–³‚ÌÕ’d‚Í‡
+		const bool v = (s_Theme == ThemeVoid);
+		XMFLOAT4 bc = v ? XMFLOAT4(0.55f, 0.25f, 0.90f, 1.0f) : XMFLOAT4(0.20f, 0.55f, 0.90f, 1.0f);
+		XMFLOAT3 be = v ? XMFLOAT3(0.75f * k, 0.35f * k, 1.0f * k) : XMFLOAT3(0.25f * k, 0.70f * k, 1.0f * k);
+		BlockMesh::DrawBox(XMFLOAT3(sinf(a) * r, 0.06f, cosf(a) * r), XMFLOAT3(1.45f, 0.08f, 0.10f), a, bc, be);
 		if (i % 6 == 0)
 		{
 			float h = 0.8f + 0.4f * wave;
-			BlockMesh::DrawBox(XMFLOAT3(sinf(a) * r, h * 0.5f, cosf(a) * r), XMFLOAT3(0.10f, h, 0.10f), a,
-				XMFLOAT4(0.20f, 0.55f, 0.90f, 1.0f), XMFLOAT3(0.30f * k, 0.80f * k, 1.0f * k));
+			BlockMesh::DrawBox(XMFLOAT3(sinf(a) * r, h * 0.5f, cosf(a) * r), XMFLOAT3(0.10f, h, 0.10f), a, bc,
+				XMFLOAT3(be.x * 1.1f, be.y * 1.1f, be.z));
 		}
 	}
 

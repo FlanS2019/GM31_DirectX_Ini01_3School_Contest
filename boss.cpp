@@ -14,6 +14,7 @@
 #include "light.h"
 #include "minion.h"
 #include "subtitle.h"
+#include "areaSound.h"
 #include <cmath>
 
 using namespace Combat;
@@ -89,6 +90,28 @@ namespace
 	const float kPhase3Speed = 1.12f;    // 最終フェーズの攻撃速度・移動の倍率
 	float JudgeStrikeTime(int k) { return kJudgeFirst + kJudgeGap * (float)k; }
 
+	// ---- 裏ボス「虚無の剣聖」の技(時間は攻撃開始から。攻撃速度では縮まない = 予告の長さはいつも同じ) ----
+	// 幻影連斬: 分身がプレイヤーの左・右・後ろに現れ、予告の線に沿って駆け抜ける
+	const float kCloneAppear[3] = { 0.35f, 0.80f, 1.25f };
+	const float kCloneWarn = 0.85f;       // 現れてから駆け抜けるまで
+	const float kCloneDash = 0.22f;       // 駆け抜ける時間
+	const float kCloneDist = 7.0f;        // プレイヤーから現れる位置までの距離
+	const float kCloneLength = 14.0f;     // 駆け抜ける長さ
+	const float kCloneHalfWidth = 0.85f;
+	// 次元斬: プレイヤーの足元を通る線を予告し、少し遅れて斬る(3本 → 2本)
+	const float kCutMark[2] = { 0.45f, 1.85f };
+	const float kCutTime[2] = { 1.55f, 2.95f };
+	const float kCutHalfWidth = 0.80f;
+	const float kCutLength = 44.0f;
+	// 虚無の環: 中央へ跳び、外から縮んでくる環を2つ(3か所の隙間を抜ける)→ 最後に外へ広がる衝撃波
+	const float kVoidBlink = 0.30f;
+	const float kVoidRingStart[2] = { 1.00f, 1.80f };
+	const float kVoidRingSpeed = 9.0f;
+	const float kVoidRingHalfWidth = 0.55f;
+	const float kVoidGapHalf = 0.24f;     // 隙間の半分の角度(ラジアン)
+	const float kVoidBurst = 4.60f;
+	float VoidRingRadius(float t, float start) { return Arena::GetPlayRadius() + 1.0f - kVoidRingSpeed * (t - start); }
+
 	// ---- 攻撃データ(仕様書14.2) ----
 	struct BossWindow
 	{
@@ -133,6 +156,12 @@ namespace
 		{ 1.90f, 1.90f, 0, { { 0, 0, 0, 0, false } }, -1.0f, -1.0f, 0.0f },
 		// Judgment(最終フェーズ): 黒鉄の断罪。宙に浮いて黒い剣を6本落とし、降りて叩きつける
 		{ 7.10f, 0.90f, 0, { { 0, 0, 0, 0, false } }, 0.45f, -1.0f, 0.0f },
+		// PhantomClones(裏ボス): 剣を掲げて分身を3体呼び、次々に駆け抜けさせる
+		{ 2.75f, 2.75f, 0, { { 0, 0, 0, 0, false } }, 0.25f, -1.0f, 0.0f },
+		// DimensionCut(裏ボス): 空間ごと斬る線を2回走らせる
+		{ 3.60f, 3.60f, 0, { { 0, 0, 0, 0, false } }, 0.40f, -1.0f, 0.0f },
+		// VoidRing(裏ボス・後半): 中央へ跳び、縮む環を2つ → 外へ広がる衝撃波
+		{ 5.30f, 0.40f, 0, { { 0, 0, 0, 0, false } }, 0.60f, -1.0f, 0.0f },
 	};
 
 	// ---- 個体ごとの強さ・技(DREADBLADE ゲーム展開案 3章) ----
@@ -153,7 +182,7 @@ namespace
 		bool canJump;        // 遠距離から跳躍叩きつけを使うか
 	};
 
-	const BossProfile kProfiles[3] =
+	const BossProfile kProfiles[4] =
 	{
 		// 黒鉄の騎士(ラスボス)
 		{ "黒鉄の騎士", "黒鉄の騎士 -狂化-", 4600.0f, 1.75f, 1.3f, 1.0f, 1.0f, 1.0f, 130.0f, true,
@@ -164,6 +193,9 @@ namespace
 		// 双刃の執行者: 素早い接近と連続攻撃
 		{ "双刃の執行者", "双刃の執行者", 1900.0f, 1.5f, 0.85f, 1.3f, 1.45f, 0.55f, 120.0f, false,
 		  0.15f, 0.30f, 0.05f, 0.25f, 0.25f, true },
+		// 虚無の剣聖(裏ボス): ラスボスより速く、打たれ強い。瞬間移動と専用の技
+		{ "虚無の剣聖", "虚無の剣聖 -深淵-", 6400.0f, 1.6f, 1.35f, 1.15f, 1.35f, 0.75f, 150.0f, true,
+		  0.22f, 0.28f, 0.12f, 0.28f, 0.10f, true },
 	};
 
 	const BossProfile& ProfileOf(Boss::Variant v) { return kProfiles[(int)v]; }
@@ -219,6 +251,60 @@ namespace
 			s.bladeWidth = 0.16f;
 			s.dualBlade = true;
 		}
+		else if (v == Boss::Variant::Phantom)
+		{
+			// 虚無の剣聖: 紫がかった黒い衣・銀の縁取り・青白い目。光を呑む細身の長剣
+			s.skin = XMFLOAT4(0.70f, 0.68f, 0.78f, 1.0f);
+			s.helmetColor = XMFLOAT4(0.12f, 0.10f, 0.18f, 1.0f);
+			s.torso = XMFLOAT4(0.10f, 0.08f, 0.16f, 1.0f);
+			s.trim = XMFLOAT4(0.78f, 0.74f, 0.96f, 1.0f);
+			s.sleeve = XMFLOAT4(0.14f, 0.11f, 0.22f, 1.0f);
+			s.hand = XMFLOAT4(0.06f, 0.05f, 0.09f, 1.0f);
+			s.legs = XMFLOAT4(0.08f, 0.06f, 0.12f, 1.0f);
+			s.boots = XMFLOAT4(0.05f, 0.04f, 0.07f, 1.0f);
+			s.eye = XMFLOAT4(0.60f, 0.90f, 1.0f, 1.0f);
+			s.eyeEmission = XMFLOAT3(0.50f, 1.10f, 1.40f);
+			s.blade = XMFLOAT4(0.06f, 0.05f, 0.09f, 1.0f);
+			s.bladeEmission = XMFLOAT3(0.05f, 0.02f, 0.10f);
+			s.bladeEdge = XMFLOAT4(0.85f, 0.75f, 1.0f, 1.0f);
+			s.bladeEdgeEmission = XMFLOAT3(0.55f, 0.30f, 0.95f);
+			s.guard = XMFLOAT4(0.78f, 0.74f, 0.96f, 1.0f);
+			s.grip = XMFLOAT4(0.10f, 0.08f, 0.14f, 1.0f);
+			s.gripLength = 0.32f;
+			s.bladeLength = 2.0f;
+			s.bladeWidth = 0.15f;
+			s.bladeThickness = 0.05f;
+			// 角の兜はやめて、頭巾と白い仮面・長い外套・頭の後ろの欠けた光輪
+			s.helmet = false;
+			s.hood = true;
+			s.hoodColor = XMFLOAT4(0.10f, 0.08f, 0.15f, 1.0f);
+			s.maskColor = XMFLOAT4(0.90f, 0.88f, 0.95f, 1.0f);
+			s.cape = true;
+			s.capeColor = XMFLOAT4(0.07f, 0.05f, 0.11f, 1.0f);
+			s.capeLining = XMFLOAT4(0.30f, 0.10f, 0.45f, 1.0f);
+			s.capeLiningEmission = XMFLOAT3(0.10f, 0.02f, 0.18f);
+			s.halo = true;
+		}
+		return s;
+	}
+
+	// 幻影(分身): 剣聖と同じ形の、影のような体
+	BlockStyle MakeCloneStyle()
+	{
+		BlockStyle s = MakeVariantStyle(Boss::Variant::Phantom);
+		s.skin = XMFLOAT4(0.12f, 0.08f, 0.20f, 1.0f);
+		s.torso = XMFLOAT4(0.06f, 0.04f, 0.10f, 1.0f);
+		s.sleeve = s.torso;
+		s.legs = s.torso;
+		s.helmetColor = s.torso;
+		s.trim = XMFLOAT4(0.55f, 0.35f, 1.0f, 1.0f);
+		s.eye = XMFLOAT4(0.85f, 0.50f, 1.0f, 1.0f);
+		s.eyeEmission = XMFLOAT3(1.0f, 0.45f, 1.5f);
+		s.bladeEdgeEmission = XMFLOAT3(0.90f, 0.45f, 1.50f);
+		s.maskColor = XMFLOAT4(0.25f, 0.18f, 0.40f, 1.0f);   // 影なので仮面も暗い
+		s.capeColor = XMFLOAT4(0.05f, 0.03f, 0.09f, 1.0f);
+		s.capeLift = 1.0f;                                   // 駆け抜ける影の外套は後ろへなびく
+		s.halo = false;
 		return s;
 	}
 
@@ -754,7 +840,22 @@ void Boss::Update()
 		// フェーズ2: 目と刃がより強く赤く光る
 		style.eyeEmission = XMFLOAT3(style.eyeEmission.x * 1.6f, style.eyeEmission.y * 1.2f, style.eyeEmission.z);
 		style.bladeEdgeEmission = XMFLOAT3(style.bladeEdgeEmission.x + 0.35f, style.bladeEdgeEmission.y + 0.03f, style.bladeEdgeEmission.z);
-		style.trim = XMFLOAT4(0.75f, 0.12f, 0.08f, 1.0f);
+		style.trim = (m_Variant == Variant::Phantom) ? XMFLOAT4(0.75f, 0.45f, 1.0f, 1.0f) : XMFLOAT4(0.75f, 0.12f, 0.08f, 1.0f);
+	}
+	if (m_Variant == Variant::Phantom)
+	{
+		// 外套のなびき(歩き・突進・跳躍で後ろへ持ち上がる)と、光輪の回転(後半は速く明るく)
+		float lift = m_MoveBlend * 0.55f;
+		if (m_Dashing) lift = 1.0f;
+		if (m_JumpY > 0.1f) lift = 0.9f;
+		if (m_State == State::Attack && m_AttackKind == AttackKind::StepSlash) lift = 0.8f;
+		style.capeLift = lift;
+		style.capeSway = sinf(m_Time * 1.7f) * 0.05f + sinf(m_Time * 3.1f + 1.0f) * 0.03f + (m_State == State::Attack ? sinf(m_Time * 9.0f) * 0.04f : 0.0f);
+		style.haloSpin = m_Time * (m_Phase2 ? 1.4f : 0.6f);
+		float hk = m_Phase2 ? 1.5f : 1.0f;
+		if (m_State == State::Dead) hk *= 1.0f - Saturate((m_StateTime - 1.0f) / 1.2f);   // 倒れると光輪も消えていく
+		style.haloEmission = XMFLOAT3(style.haloEmission.x * hk, style.haloEmission.y * hk, style.haloEmission.z * hk);
+		if (m_OpMode && (OpeningPose)m_OpPose == OpeningPose::Dormant) style.haloEmission = XMFLOAT3(0.05f, 0.03f, 0.10f);
 	}
 	m_Model.SetStyle(style);
 
@@ -780,7 +881,7 @@ void Boss::Update()
 		{
 			m_EmberTimer = 0.06f;
 			EffectManager* effects = EffectManager::Get();
-			if (effects) effects->SpawnEmbers(FromXM(m_Model.GetChestPosition()), 1, 1.1f, SparkStyle::Damage);
+			if (effects) effects->SpawnEmbers(FromXM(m_Model.GetChestPosition()), 1, 1.1f, (m_Variant == Variant::Phantom) ? SparkStyle::Void : SparkStyle::Damage);
 		}
 	}
 
@@ -810,6 +911,7 @@ void Boss::UpdateAI(float dt)
 
 	float moveScale = MoveSpeedScale();
 	if (m_Phase2 && m_SummonCooldown > 0.0f && canAttack) m_SummonCooldown -= dt;
+	if (m_Variant == Variant::Phantom && m_SpecialCooldown > 0.0f && canAttack) m_SpecialCooldown -= dt;
 	if (m_Phase3 && m_JudgeCooldown > 0.0f && canAttack) m_JudgeCooldown -= dt;
 
 	if (m_ActionCooldown > 0.0f || !canAttack)
@@ -841,13 +943,24 @@ void Boss::UpdateAI(float dt)
 		// 倒れている相手には追い打ちしない(理不尽な連続被弾を防ぐ)
 		m_ActionCooldown = 0.4f;
 	}
+	else if (m_Variant == Variant::Phantom && m_SpecialCooldown <= 0.0f)
+	{
+		// 虚無の剣聖: 専用の技を順番に(後半は虚無の環も)
+		const AttackKind order1[2] = { AttackKind::PhantomClones, AttackKind::DimensionCut };
+		const AttackKind order2[3] = { AttackKind::VoidRing, AttackKind::PhantomClones, AttackKind::DimensionCut };
+		AttackKind sp = m_Phase2 ? order2[m_SpecialNext % 3] : order1[m_SpecialNext % 2];
+		m_SpecialNext++;
+		m_SpecialCooldown = (m_Phase2 ? 5.5f : 7.5f) + RandomRange(0.0f, 2.0f);
+		StartAttack(sp);
+		return;
+	}
 	else if (m_Phase3 && m_JudgeCooldown <= 0.0f)
 	{
 		// 最終フェーズ: 黒鉄の断罪
 		StartAttack(AttackKind::Judgment);
 		return;
 	}
-	else if (m_Phase2 && m_SummonCooldown <= 0.0f && Minion::CountAlive() < 2)
+	else if (m_Phase2 && m_Variant == Variant::Final && m_SummonCooldown <= 0.0f && Minion::CountAlive() < 2)
 	{
 		// フェーズ2: 雑魚が減ったら呼び足す
 		StartAttack(AttackKind::Summon);
@@ -886,6 +999,8 @@ void Boss::UpdateAI(float dt)
 			if (m_Variant == Variant::Gatekeeper) kind = (kind == AttackKind::Slash) ? AttackKind::Overhead : AttackKind::Slash;
 			else kind = (kind == AttackKind::Slash) ? AttackKind::Combo : AttackKind::Slash;
 		}
+		// 虚無の剣聖: 回り込み斬りの前に、プレイヤーの背後へ瞬間移動することがある
+		if (m_Variant == Variant::Phantom && kind == AttackKind::StepSlash && RandomRange(0.0f, 1.0f) < 0.55f) PhantomBlink();
 		StartAttack(kind);
 		return;
 	}
@@ -955,6 +1070,19 @@ void Boss::StartAttack(AttackKind kind)
 	{
 		BattleSound::PlayGlobal(BattleSe::Roar, 1.25f, 0.7f);
 	}
+	if (IsPhantomSpecial(kind))
+	{
+		m_SpecialHitBase = s_NextHitId;
+		s_NextHitId += 8;
+		for (int i = 0; i < kCloneCount; i++) { m_CloneMarked[i] = false; m_CloneHit[i] = false; m_CloneDashSound[i] = false; }
+		for (int i = 0; i < kCutCount; i++) { m_CutMarked[i] = false; m_CutDone[i] = false; }
+		for (int i = 0; i < 2; i++) { m_VoidStarted[i] = false; m_VoidHit[i] = false; }
+		m_VoidBlinkDone = false;
+		m_VoidBurstDone = false;
+		m_VoidCenter = m_Position;
+		BattleSound::PlayGlobal(BattleSe::Roar, (kind == AttackKind::VoidRing) ? 0.7f : 1.1f, 0.6f);
+		BattleHud::ShowNotice(kind == AttackKind::PhantomClones ? "幻影連斬" : (kind == AttackKind::DimensionCut ? "次元斬" : "虚無の環"), 1.0f);
+	}
 	if (kind == AttackKind::Judgment)
 	{
 		for (int i = 0; i < kJudgeStrikes; i++)
@@ -974,8 +1102,8 @@ void Boss::StartAttack(AttackKind kind)
 
 void Boss::UpdateAttack(float dt)
 {
-	// フェーズ2は攻撃速度が上がる(仕様書15章)
-	m_AttackTime += dt * AttackSpeed();
+	// フェーズ2は攻撃速度が上がる(仕様書15章)。虚無の剣聖の専用技は、予告の長さを保つため速くしない
+	m_AttackTime += dt * (IsPhantomSpecial(m_AttackKind) ? 1.0f : AttackSpeed());
 	float t = m_AttackTime;
 	Vector3 forward(sinf(m_Yaw), 0.0f, cosf(m_Yaw));
 
@@ -1072,6 +1200,11 @@ void Boss::UpdateAttack(float dt)
 	if (m_AttackKind == AttackKind::Judgment)
 	{
 		UpdateJudgment(t);
+	}
+	if (IsPhantomSpecial(m_AttackKind))
+	{
+		UpdatePhantomSpecial(t);
+		if (m_State != State::Attack) return;
 	}
 
 	// 跳躍叩きつけ: 跳び上がって、プレイヤーがいた場所の手前へ着地する
@@ -1445,6 +1578,14 @@ BlockPose Boss::BuildAttackPose() const
 	case AttackKind::StepSlash: return StepSlashPose(t);
 	case AttackKind::JumpSlam: return JumpPose(t);
 	case AttackKind::Summon:   return SummonPose(t);
+	case AttackKind::PhantomClones: return SummonPose(t * 0.9f);   // 剣を掲げて分身を呼ぶ
+	case AttackKind::DimensionCut:
+	{
+		// 振りかぶり、線が走る瞬間に振り下ろす(2回)。振り下ろしの型は 1.10 秒で叩きつける
+		float local = (t < 1.75f) ? t - (kCutTime[0] - 1.10f) : t - (kCutTime[1] - 1.10f);
+		return OverheadPose(local);
+	}
+	case AttackKind::VoidRing: return WidePose(t * 0.85f);
 	case AttackKind::Judgment:
 	{
 		// 剣を掲げて吠える → 宙で掲げたまま → 降りながら振り下ろす → 構え直す
@@ -1699,7 +1840,8 @@ void Boss::Draw()
 	{
 		// フェーズ2: 全身が赤く脈打つ
 		float pulse = 0.5f + 0.5f * sinf(m_Time * 5.0f);
-		flash = XMFLOAT3(0.06f + 0.06f * pulse, 0.005f, 0.0f);
+		flash = (m_Variant == Variant::Phantom) ? XMFLOAT3(0.04f + 0.04f * pulse, 0.01f, 0.08f + 0.08f * pulse)
+			: XMFLOAT3(0.06f + 0.06f * pulse, 0.005f, 0.0f);
 	}
 	if (m_TitleImpact > 0.0f)
 	{
@@ -1710,6 +1852,27 @@ void Boss::Draw()
 
 	m_Model.Draw(flash);
 	DrawJudgment();
+	DrawPhantomFx();
+
+	// 虚無の剣聖: 体のまわりを黒紫の結晶の欠片が漂う(後半は数が増えて速くなる)
+	if (m_Variant == Variant::Phantom && m_State != State::Dead)
+	{
+		BlockMesh::Begin();
+		XMFLOAT3 chest = m_Model.GetChestPosition();
+		int count = m_Phase2 ? 10 : 6;
+		float k = m_DrawScale / kScale;
+		float speed = m_Phase2 ? 1.6f : 0.9f;
+		for (int i = 0; i < count; i++)
+		{
+			float a = m_Time * speed + (float)i * XM_2PI / (float)count;
+			float r = (1.25f + 0.25f * sinf(m_Time * 0.7f + i)) * k;
+			float y = chest.y - 0.2f * k + sinf(m_Time * 1.3f + i * 1.9f) * 0.55f * k + m_JumpY * 0.0f;
+			float pulse = 0.65f + 0.35f * sinf(m_Time * 4.0f + i);
+			float s = (i % 2 == 0) ? 0.16f : 0.11f;
+			BlockMesh::DrawBox(XMFLOAT3(chest.x + sinf(a) * r, y, chest.z + cosf(a) * r), XMFLOAT3(s * k, s * 1.9f * k, s * k), a * 2.0f + i,
+				XMFLOAT4(0.12f, 0.08f, 0.22f, 1.0f), XMFLOAT3(0.40f * pulse, 0.18f * pulse, 0.85f * pulse));
+		}
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -1771,8 +1934,23 @@ void Boss::UpdatePhaseShift(float dt)
 			effects->SpawnEmbers(FromXM(m_Model.GetChestPosition()), 60, 1.6f, SparkStyle::Damage);
 		}
 		BattleHud::ShowNotice("PHASE 2", 1.8f);
-		Subtitle::Show("……面白い。ならば、星の果てで終わらせよう。", 3.8f, "黒鉄の騎士");
-		BattleHud::FlashScreen(0.8f, 0.10f, 0.05f, 0.35f);
+		if (m_Variant == Variant::Phantom)
+		{
+			Subtitle::Show("……ここからが、虚無の剣だ。", 3.4f, "虚無の剣聖");
+			BattleHud::FlashScreen(0.55f, 0.25f, 1.0f, 0.35f);
+			Light* light = Manager::GetGameObject<Light>();
+			if (light) light->SetBaseMood(0.32f, XMFLOAT3(0.75f, 0.60f, 1.0f));
+			// 曲も変わる(「運命の果てに」。無ければそのまま)
+			static char path[MAX_PATH];
+			if (AreaSound::FindFile("audio\\BGM", "運命の果てに", path, MAX_PATH)) BattleBgm::ChangeTrack(path);
+			m_SpecialNext = 0;          // 後半の最初は虚無の環
+			m_SpecialCooldown = 2.0f;
+		}
+		else
+		{
+			Subtitle::Show("……面白い。ならば、星の果てで終わらせよう。", 3.8f, "黒鉄の騎士");
+			BattleHud::FlashScreen(0.8f, 0.10f, 0.05f, 0.35f);
+		}
 
 		// 咆哮の風圧で近くのプレイヤーを押し返す
 		Player* player = Manager::GetGameObject<Player>();
@@ -1802,8 +1980,8 @@ void Boss::UpdatePhaseShift(float dt)
 		ChangeState(State::Idle);
 		m_ActionCooldown = 0.6f;
 
-		// 宇宙に着いたら、最初の虚無の兵を呼び出す
-		if (!m_ShiftSummonDone)
+		// 宇宙に着いたら、最初の虚無の兵を呼び出す(ラスボスだけ)
+		if (!m_ShiftSummonDone && m_Variant == Variant::Final)
 		{
 			m_ShiftSummonDone = true;
 			SummonMinions(3);
@@ -2023,12 +2201,13 @@ void Boss::SetVariant(Variant variant)
 	m_Model.SetStyle(MakeVariantStyle(variant));
 	m_Model.SetTransform(XMFLOAT3(m_Position.x, m_Position.y, m_Position.z), m_Yaw, m_DrawScale);
 	m_Model.UpdateMatrices();
+	if (variant == Variant::Phantom) m_Clone.SetStyle(MakeCloneStyle());
 }
 
 const char* Boss::GetName() const
 {
 	const BossProfile& pr = ProfileOf(m_Variant);
-	if (m_Phase3) return "黒鉄の騎士 -終焉-";
+	if (m_Phase3 && m_Variant == Variant::Final) return "黒鉄の騎士 -終焉-";
 	return m_Phase2 ? pr.rageName : pr.name;
 }
 
@@ -2186,5 +2365,342 @@ void Boss::DrawJudgment() const
 			XMFLOAT4(0.16f, 0.14f, 0.16f, 1.0f), XMFLOAT3(0.30f * glow, 0.03f * glow, 0.0f));
 		BlockMesh::DrawBox(XMFLOAT3(at.x, bottom + len + 0.65f, at.z), XMFLOAT3(0.16f, 1.0f, 0.16f), yaw,
 			XMFLOAT4(0.25f, 0.06f, 0.05f, 1.0f));
+	}
+}
+
+// ===========================================================================
+// 裏ボス「虚無の剣聖」(追加改修・最終強化指示書 9章: 裏ボスは専用の攻撃と演出を持つ)
+//   瞬間移動 / 幻影連斬 / 次元斬 / 虚無の環。どれも予告(線・環)を見てから避けられる
+// ===========================================================================
+void Boss::PhantomBlink()
+{
+	Player* player = Manager::GetGameObject<Player>();
+	if (!player) return;
+	Vector3 p = player->GetPosition();
+	Vector3 d(p.x - m_Position.x, 0.0f, p.z - m_Position.z);
+	float len = d.length();
+	if (len < 0.01f) return;
+	d = d * (1.0f / len);
+
+	EffectManager* effects = EffectManager::Get();
+	if (effects) effects->SpawnAfterImage(m_Model, XMFLOAT3(0.60f, 0.35f, 1.0f), 0.45f);   // 元の場所に残像
+
+	// プレイヤーの向こう側(背後)へ
+	Vector3 to = p + d * 2.6f;
+	Arena::ClampToArena(to, kRadius);
+	m_Position = to;
+	m_Yaw = atan2f(p.x - to.x, p.z - to.z);
+
+	if (effects)
+	{
+		effects->SpawnColoredFlash(to + Vector3(0.0f, 1.4f, 0.0f), 1.8f, XMFLOAT3(0.60f, 0.40f, 1.0f), 0.3f);
+		effects->SpawnSparks(to + Vector3(0.0f, 1.0f, 0.0f), Vector3(0.0f, 1.0f, 0.0f), 16, SparkStyle::Void, 0.8f);
+	}
+	BattleSound::PlayGlobal(BattleSe::Dodge, 0.7f, 0.9f);
+}
+
+void Boss::UpdatePhantomSpecial(float t)
+{
+	Player* player = Manager::GetGameObject<Player>();
+	EffectManager* effects = EffectManager::Get();
+	Camera* camera = Manager::GetGameObject<Camera>();
+	Vector3 pp = player ? player->GetPosition() : m_Position;
+	bool alive = player && !player->IsDead();
+
+	// 離れた所から当てる攻撃(パリィされても剣聖は崩れない)
+	auto hitPlayer = [&](const Vector3& from, float damage, float knock, int hitId, bool heavy)
+	{
+		if (!alive) return;
+		Vector3 dir(pp.x - from.x, 0.0f, pp.z - from.z);
+		if (dir.length() < 0.001f) dir = Vector3(sinf(m_Yaw), 0.0f, cosf(m_Yaw));
+		dir.normalize();
+		BossHitInfo info;
+		info.damage = damage * DamageScale();
+		info.knockback = knock;
+		info.direction = dir;
+		info.point = Vector3(pp.x, 1.0f, pp.z);
+		info.hitId = hitId;
+		info.heavy = heavy;
+		player->ReceiveBossAttack(info);
+	};
+
+	if (m_AttackKind == AttackKind::PhantomClones)
+	{
+		Vector3 toP(pp.x - m_Position.x, 0.0f, pp.z - m_Position.z);
+		float baseAng = (toP.length() > 0.01f) ? atan2f(toP.x, toP.z) : m_Yaw;
+		const float offsets[kCloneCount] = { XM_PIDIV2, -XM_PIDIV2, XM_PI };   // プレイヤーの左・右・向こう側
+		for (int k = 0; k < kCloneCount; k++)
+		{
+			if (!m_CloneMarked[k] && t >= kCloneAppear[k])
+			{
+				// 分身が現れる: プレイヤーを狙う線を予告する
+				m_CloneMarked[k] = true;
+				float a = baseAng + offsets[k] + RandomRange(-0.3f, 0.3f);
+				Vector3 start(pp.x + sinf(a) * kCloneDist, 0.0f, pp.z + cosf(a) * kCloneDist);
+				Arena::ClampToArena(start, 1.0f);
+				Vector3 dir(pp.x - start.x, 0.0f, pp.z - start.z);
+				if (dir.length() < 0.01f) dir = Vector3(0.0f, 0.0f, 1.0f);
+				dir.normalize();
+				m_CloneStart[k] = start;
+				m_CloneDir[k] = dir;
+				if (effects)
+				{
+					effects->SpawnColoredFlash(start + Vector3(0.0f, 1.2f, 0.0f), 1.6f, XMFLOAT3(0.60f, 0.40f, 1.0f), 0.35f);
+					effects->SpawnSparks(start + Vector3(0.0f, 1.0f, 0.0f), Vector3(0.0f, 1.0f, 0.0f), 14, SparkStyle::Void, 0.8f);
+				}
+				BattleSound::PlayGlobal(BattleSe::Dodge, 0.5f, 0.8f);
+			}
+			float dashAt = kCloneAppear[k] + kCloneWarn;
+			if (m_CloneMarked[k] && !m_CloneDashSound[k] && t >= dashAt)
+			{
+				m_CloneDashSound[k] = true;
+				BattleSound::PlayGlobal(BattleSe::BossSwing, 0.75f, 1.0f);
+				if (camera) camera->AddShake(0.12f, 0.15f);
+			}
+			if (m_CloneMarked[k] && !m_CloneHit[k] && t >= dashAt && t <= dashAt + kCloneDash + 0.02f)
+			{
+				// 駆け抜けた所(始点から今の位置まで)の近くにいたら当たる
+				float u = Saturate((t - dashAt) / kCloneDash);
+				const Vector3& s = m_CloneStart[k];
+				const Vector3& d = m_CloneDir[k];
+				float along = (pp.x - s.x) * d.x + (pp.z - s.z) * d.z;
+				if (along < 0.0f) along = 0.0f;
+				if (along > kCloneLength * u) along = kCloneLength * u;
+				float cx = s.x + d.x * along - pp.x, cz = s.z + d.z * along - pp.z;
+				if (cx * cx + cz * cz <= (kCloneHalfWidth + Player::kRadius) * (kCloneHalfWidth + Player::kRadius))
+				{
+					m_CloneHit[k] = true;
+					hitPlayer(s, 90.0f, 6.0f, m_SpecialHitBase + k, false);
+				}
+			}
+		}
+		return;
+	}
+
+	if (m_AttackKind == AttackKind::DimensionCut)
+	{
+		for (int w = 0; w < 2; w++)
+		{
+			int first = (w == 0) ? 0 : 3;
+			int count = (w == 0) ? 3 : 2;
+			if (!m_CutMarked[first] && t >= kCutMark[w])
+			{
+				// プレイヤーの足元を通る線を、向きを変えて何本か予告する
+				float base = RandomRange(0.0f, XM_PI);
+				for (int i = 0; i < count; i++)
+				{
+					m_CutMarked[first + i] = true;
+					m_CutCenter[first + i] = Vector3(pp.x, 0.0f, pp.z);
+					m_CutYaw[first + i] = base + (float)i * XM_PI / (float)count;
+				}
+				if (effects) effects->SpawnTargetMarker(Vector3(pp.x, 0.0f, pp.z), 1.3f, kCutTime[w] - kCutMark[w], XMFLOAT3(0.65f, 0.35f, 1.0f));
+				BattleSound::PlayGlobal(BattleSe::Guard, 0.45f, 0.4f);
+			}
+			if (m_CutMarked[first] && !m_CutDone[first] && t >= kCutTime[w])
+			{
+				// 斬る: 線の上にいたら当たる(交わる所に立ち止まっていても1回だけ)
+				bool hit = false;
+				for (int i = 0; i < count; i++)
+				{
+					int n = first + i;
+					m_CutDone[n] = true;
+					Vector3 dir(sinf(m_CutYaw[n]), 0.0f, cosf(m_CutYaw[n]));
+					float dx = pp.x - m_CutCenter[n].x, dz = pp.z - m_CutCenter[n].z;
+					float along = dx * dir.x + dz * dir.z;
+					float side = fabsf(dx * dir.z - dz * dir.x);
+					if (fabsf(along) <= kCutLength * 0.5f && side <= kCutHalfWidth + Player::kRadius) hit = true;
+					if (effects)
+					{
+						for (int j = -2; j <= 2; j++)
+						{
+							Vector3 at = m_CutCenter[n] + dir * (4.5f * (float)j);
+							effects->SpawnSparks(at + Vector3(0.0f, 0.3f, 0.0f), Vector3(0.0f, 1.0f, 0.0f), 8, SparkStyle::Void, 0.9f);
+						}
+					}
+				}
+				if (effects) effects->SpawnImpactFlash(m_CutCenter[first] + Vector3(0.0f, 0.8f, 0.0f), 1.6f, true);
+				if (hit) hitPlayer(m_CutCenter[first], 95.0f, 7.0f, m_SpecialHitBase + 3 + w, true);
+				if (camera) camera->AddShake(0.32f, 0.3f);
+				BattleSound::PlayGlobal(BattleSe::SwingHeavy, 0.6f, 1.0f);
+				BattleSound::PlayGlobal(BattleSe::Impact, 0.9f, 0.9f);
+			}
+		}
+		return;
+	}
+
+	if (m_AttackKind == AttackKind::VoidRing)
+	{
+		if (!m_VoidBlinkDone && t >= kVoidBlink)
+		{
+			// 闘技場の中央へ跳ぶ
+			m_VoidBlinkDone = true;
+			if (effects) effects->SpawnAfterImage(m_Model, XMFLOAT3(0.60f, 0.35f, 1.0f), 0.45f);
+			m_Position = Vector3(0.0f, 0.0f, 0.0f);
+			m_VoidCenter = m_Position;
+			if (effects)
+			{
+				effects->SpawnColoredFlash(Vector3(0.0f, 1.6f, 0.0f), 2.4f, XMFLOAT3(0.60f, 0.40f, 1.0f), 0.4f);
+				effects->SpawnShockwave(m_Position, 5.0f, false);
+			}
+			BattleSound::PlayGlobal(BattleSe::Dodge, 0.55f, 1.0f);
+		}
+		for (int r = 0; r < 2; r++)
+		{
+			if (!m_VoidStarted[r] && t >= kVoidRingStart[r])
+			{
+				// 外から縮んでくる環。3か所に隙間がある(そこを抜ければ当たらない)
+				m_VoidStarted[r] = true;
+				float base = RandomRange(0.0f, XM_2PI);
+				for (int g = 0; g < 3; g++) m_VoidGap[r][g] = base + (float)g * XM_2PI / 3.0f + RandomRange(-0.4f, 0.4f);
+				BattleSound::PlayGlobal(BattleSe::Roar, 0.55f + 0.1f * r, 0.6f);
+				if (camera) camera->AddShake(0.15f, 0.3f);
+			}
+			if (!m_VoidStarted[r] || m_VoidHit[r] || !alive) continue;
+			float radius = VoidRingRadius(t, kVoidRingStart[r]);
+			if (radius < 0.3f) { m_VoidHit[r] = true; continue; }
+			float dx = pp.x - m_VoidCenter.x, dz = pp.z - m_VoidCenter.z;
+			float dist = sqrtf(dx * dx + dz * dz);
+			if (fabsf(dist - radius) > kVoidRingHalfWidth + Player::kRadius) continue;
+			// 隙間の中にいれば当たらない
+			float ang = atan2f(dx, dz);
+			bool inGap = false;
+			for (int g = 0; g < 3; g++)
+			{
+				float diff = ang - m_VoidGap[r][g];
+				while (diff > XM_PI) diff -= XM_2PI;
+				while (diff < -XM_PI) diff += XM_2PI;
+				if (fabsf(diff) * dist <= kVoidGapHalf * radius + 0.2f) inGap = true;
+			}
+			if (inGap) continue;
+			m_VoidHit[r] = true;
+			hitPlayer(m_VoidCenter, 80.0f, 6.0f, m_SpecialHitBase + 5 + r, true);
+		}
+		if (!m_VoidBurstDone && t >= kVoidBurst)
+		{
+			// 最後に外へ広がる衝撃波(大技と同じ仕組み)
+			m_VoidBurstDone = true;
+			m_RingCenter = m_VoidCenter;
+			m_RingHitIdBase = s_NextHitId;
+			s_NextHitId += kRingCount;
+			for (int i = 0; i < kRingCount; i++)
+			{
+				m_RingSpawned[i] = false;
+				m_RingHitDone[i] = false;
+				m_RingSpawnTime[i] = -1.0f;
+			}
+			SpawnRing(0);
+			if (effects)
+			{
+				effects->SpawnShockwave(m_VoidCenter, 9.0f, true);
+				effects->SpawnSparks(m_VoidCenter + Vector3(0.0f, 0.3f, 0.0f), Vector3(0.0f, 1.0f, 0.0f), 40, SparkStyle::Void, 1.2f);
+			}
+			if (camera) camera->AddShake(0.45f, 0.45f);
+			BattleSound::PlayGlobal(BattleSe::Impact, 0.6f, 1.2f);
+		}
+	}
+}
+
+void Boss::DrawPhantomFx()
+{
+	if (m_State != State::Attack || !IsPhantomSpecial(m_AttackKind)) return;
+	const float t = m_AttackTime;
+	BlockMesh::Begin();
+
+	if (m_AttackKind == AttackKind::PhantomClones)
+	{
+		for (int k = 0; k < kCloneCount; k++)
+		{
+			if (!m_CloneMarked[k]) continue;
+			float dashAt = kCloneAppear[k] + kCloneWarn;
+			float rel = t - dashAt;
+			if (rel > kCloneDash + 0.35f) continue;
+			const Vector3& s = m_CloneStart[k];
+			const Vector3& d = m_CloneDir[k];
+			float yaw = atan2f(d.x, d.z);
+
+			// 予告の線(駆け抜ける道)。だんだん太く、明るくなる
+			if (rel < kCloneDash)
+			{
+				float warn = Saturate((t - kCloneAppear[k]) / kCloneWarn);
+				float pulse = 0.7f + 0.3f * sinf(t * 28.0f);
+				Vector3 mid = s + d * (kCloneLength * 0.5f);
+				BlockMesh::DrawBox(XMFLOAT3(mid.x, 0.05f, mid.z), XMFLOAT3(0.10f + 0.30f * warn, 0.03f, kCloneLength), yaw,
+					XMFLOAT4(0.15f, 0.05f, 0.25f, 1.0f), XMFLOAT3((0.30f + 0.5f * warn) * pulse, 0.12f * pulse, (0.60f + 0.6f * warn) * pulse));
+			}
+
+			// 分身(駆け抜けた後は縮んで消える)
+			float u = Saturate(rel / kCloneDash);
+			Vector3 pos = s + d * (kCloneLength * (rel < 0.0f ? 0.0f : u));
+			float fade = (rel > kCloneDash) ? 1.0f - (rel - kCloneDash) / 0.35f : 1.0f;
+			BlockPose pose = (rel < 0.0f) ? ChargeWindupPose() : ChargeDashPose();
+			m_Clone.SetTransform(XMFLOAT3(pos.x, 0.0f, pos.z), yaw, m_DrawScale * 0.95f * (0.3f + 0.7f * fade));
+			m_Clone.SetPose(pose);
+			m_Clone.UpdateMatrices();
+			m_Clone.Draw(XMFLOAT3(0.30f * fade, 0.10f * fade, 0.55f * fade));
+			BlockMesh::Begin();
+		}
+		return;
+	}
+
+	if (m_AttackKind == AttackKind::DimensionCut)
+	{
+		for (int i = 0; i < kCutCount; i++)
+		{
+			if (!m_CutMarked[i]) continue;
+			int w = (i < 3) ? 0 : 1;
+			float rel = t - kCutTime[w];
+			if (rel > 0.45f) continue;
+			XMFLOAT3 c(m_CutCenter[i].x, 0.05f, m_CutCenter[i].z);
+			float yaw = m_CutYaw[i];
+			if (rel < 0.0f)
+			{
+				// 予告: 床を走る細い光の線(斬る直前は強く脈打つ)
+				float warn = Saturate((t - kCutMark[w]) / (kCutTime[w] - kCutMark[w]));
+				float pulse = 0.6f + 0.4f * sinf(t * (18.0f + 30.0f * warn));
+				BlockMesh::DrawBox(c, XMFLOAT3(0.06f + 0.14f * warn, 0.02f, kCutLength), yaw, XMFLOAT4(0.15f, 0.05f, 0.25f, 1.0f),
+					XMFLOAT3(0.45f * warn * pulse + 0.1f, 0.25f * warn * pulse, 1.0f * warn * pulse + 0.2f));
+			}
+			else
+			{
+				// 斬った瞬間: 空間の裂け目(白く光る壁)が細くなって消える
+				float k = 1.0f - rel / 0.45f;
+				BlockMesh::DrawBox(XMFLOAT3(c.x, 2.2f * k + 0.1f, c.z), XMFLOAT3(0.04f + 0.20f * k, 4.4f * k + 0.1f, kCutLength), yaw,
+					XMFLOAT4(0.9f, 0.85f, 1.0f, 1.0f), XMFLOAT3(1.6f * k, 1.4f * k, 2.0f * k));
+				BlockMesh::DrawBox(c, XMFLOAT3(1.6f * k, 0.03f, kCutLength), yaw, XMFLOAT4(0.3f, 0.1f, 0.5f, 1.0f),
+					XMFLOAT3(0.6f * k, 0.3f * k, 1.2f * k));
+			}
+		}
+		return;
+	}
+
+	if (m_AttackKind == AttackKind::VoidRing)
+	{
+		for (int r = 0; r < 2; r++)
+		{
+			if (!m_VoidStarted[r]) continue;
+			float radius = VoidRingRadius(t, kVoidRingStart[r]);
+			if (radius < 0.3f) continue;
+			const int segs = 72;
+			float segLen = XM_2PI * radius / (float)segs * 1.05f;
+			float pulse = 0.75f + 0.25f * sinf(t * 10.0f + r);
+			for (int s = 0; s < segs; s++)
+			{
+				float a = (float)s / (float)segs * XM_2PI;
+				bool gap = false;
+				for (int g = 0; g < 3; g++)
+				{
+					float diff = a - m_VoidGap[r][g];
+					while (diff > XM_PI) diff -= XM_2PI;
+					while (diff < -XM_PI) diff += XM_2PI;
+					if (fabsf(diff) <= kVoidGapHalf) gap = true;
+				}
+				if (gap) continue;
+				XMFLOAT3 p(m_VoidCenter.x + sinf(a) * radius, 0.0f, m_VoidCenter.z + cosf(a) * radius);
+				BlockMesh::DrawBox(XMFLOAT3(p.x, 0.7f, p.z), XMFLOAT3(segLen, 1.4f, 0.16f), a, XMFLOAT4(0.20f, 0.08f, 0.35f, 1.0f),
+					XMFLOAT3(0.55f * pulse, 0.25f * pulse, 1.10f * pulse));
+				BlockMesh::DrawBox(XMFLOAT3(p.x, 0.04f, p.z), XMFLOAT3(segLen, 0.04f, 1.1f), a, XMFLOAT4(0.10f, 0.04f, 0.18f, 1.0f),
+					XMFLOAT3(0.30f * pulse, 0.12f * pulse, 0.60f * pulse));
+			}
+		}
 	}
 }

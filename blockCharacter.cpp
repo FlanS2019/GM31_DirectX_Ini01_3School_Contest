@@ -249,7 +249,20 @@ void BlockCharacter::Draw(const XMFLOAT3& flash, bool drawWeapon) const
 	DrawPart(m_BodyFrame, XMFLOAT3(0.0f, kBodyHeight * 0.62f, kBodyDepth * 0.5f + 0.01f), XMFLOAT3(kBodyWidth * 0.55f, kBodyHeight * 0.38f, 0.04f), Bright(s.torso, 0.75f), flash);
 
 	// ---- 頭 ----
-	if (s.helmet)
+	if (s.hood)
+	{
+		// 頭巾と白い仮面(虚無の剣聖)。目の位置に横一本の光の筋と、縦に走るひび
+		const float h = kHeadSize + 0.06f;
+		DrawPart(m_HeadFrame, XMFLOAT3(0.0f, kHeadSize * 0.52f, -0.02f), XMFLOAT3(h + 0.04f, h + 0.02f, h + 0.04f), s.hoodColor, flash);
+		DrawPart(m_HeadFrame, XMFLOAT3(0.0f, h + 0.01f, h * 0.30f), XMFLOAT3(h + 0.08f, 0.09f, h * 0.55f), Bright(s.hoodColor, 1.3f), flash);   // ひさし
+		DrawPart(m_HeadFrame, XMFLOAT3(0.0f, kHeadSize * 0.20f, -h * 0.55f), XMFLOAT3(h + 0.02f, kHeadSize * 0.75f, 0.10f), s.hoodColor, flash);  // 後ろへ垂れる布
+		const float fz = h * 0.5f + 0.03f;
+		DrawPart(m_HeadFrame, XMFLOAT3(0.0f, kHeadSize * 0.46f, fz), XMFLOAT3(kHeadSize * 0.80f, kHeadSize * 0.78f, 0.04f), s.maskColor, flash);
+		DrawPart(m_HeadFrame, XMFLOAT3(0.0f, kHeadSize * 0.56f, fz + 0.025f), XMFLOAT3(kHeadSize * 0.66f, 0.035f, 0.02f), s.eye, Add3(s.eyeEmission, flash));
+		DrawPart(m_HeadFrame, XMFLOAT3(kHeadSize * 0.16f, kHeadSize * 0.34f, fz + 0.022f), XMFLOAT3(0.022f, kHeadSize * 0.34f, 0.015f), s.trim,
+			Add3(XMFLOAT3(s.haloEmission.x * 0.5f, s.haloEmission.y * 0.5f, s.haloEmission.z * 0.5f), flash));
+	}
+	else if (s.helmet)
 	{
 		const float h = kHeadSize + 0.06f;
 		DrawPart(m_HeadFrame, XMFLOAT3(0.0f, kHeadSize * 0.5f, 0.0f), XMFLOAT3(h, h, h), s.helmetColor, flash);
@@ -305,6 +318,58 @@ void BlockCharacter::Draw(const XMFLOAT3& flash, bool drawWeapon) const
 	DrawPart(m_LegRFrame, XMFLOAT3(0.0f, -kLegLength * 0.88f, 0.02f), XMFLOAT3(kLegWidth + 0.02f, kLegLength * 0.24f, kLegWidth + 0.06f), s.boots, flash);
 	DrawPart(m_LegLFrame, XMFLOAT3(0.0f, -kLegLength * 0.40f, 0.0f), XMFLOAT3(kLegWidth, kLegLength * 0.80f, kLegWidth), s.legs, flash);
 	DrawPart(m_LegLFrame, XMFLOAT3(0.0f, -kLegLength * 0.88f, 0.02f), XMFLOAT3(kLegWidth + 0.02f, kLegLength * 0.24f, kLegWidth + 0.06f), s.boots, flash);
+
+	// ---- 外套(肩から背中へ。3枚をつないで、なびく) ----
+	if (s.cape)
+	{
+		const float len = 0.48f;
+		const float w0 = kBodyWidth + 0.20f;
+		// 体の前後の傾きを打ち消して、いつも下へ垂れるように
+		float lift = s.capeLift < 0.0f ? 0.0f : (s.capeLift > 1.0f ? 1.0f : s.capeLift);
+		XMMATRIX frame = XMMatrixRotationZ(s.capeSway * 0.35f) * XMMatrixRotationX(-m_Pose.body.x * 0.8f + 0.10f + 0.35f * lift + s.capeSway * 0.5f)
+			* XMMatrixTranslation(0.0f, kBodyHeight - 0.03f, -kBodyDepth * 0.5f - 0.03f) * XMLoadFloat4x4(&m_BodyFrame);
+		// 肩の留め具
+		EmitBox(XMMatrixScaling(w0 + 0.04f, 0.08f, 0.08f) * XMMatrixTranslation(0.0f, 0.0f, 0.02f) * frame, s.trim, flash);
+		for (int i = 0; i < 3; i++)
+		{
+			float w = w0 - 0.06f * (float)i;
+			EmitBox(XMMatrixScaling(w, len + 0.02f, 0.045f) * XMMatrixTranslation(0.0f, -len * 0.5f, 0.0f) * frame, s.capeColor, flash);
+			EmitBox(XMMatrixScaling(w - 0.06f, len, 0.02f) * XMMatrixTranslation(0.0f, -len * 0.5f, 0.03f) * frame, s.capeLining, Add3(s.capeLiningEmission, flash));
+			if (i == 2)
+			{
+				// すその縁取り(切れ込みのあるすそ)
+				EmitBox(XMMatrixScaling(w + 0.01f, 0.05f, 0.06f) * XMMatrixTranslation(0.0f, -len + 0.03f, 0.0f) * frame, s.trim, flash);
+				for (int k = -1; k <= 1; k += 2)
+					EmitBox(XMMatrixScaling(w * 0.30f, 0.12f, 0.045f) * XMMatrixTranslation(k * w * 0.30f, -len - 0.06f, 0.0f) * frame, s.capeColor, flash);
+			}
+			// 次の1枚: 下へ行くほど大きく揺れ、持ち上がる
+			float bend = 0.06f + 0.22f * lift + s.capeSway * (0.45f + 0.25f * (float)i);
+			frame = XMMatrixRotationX(bend) * XMMatrixTranslation(0.0f, -len, 0.0f) * frame;
+		}
+	}
+
+	// ---- 光輪(頭の後ろ。欠けた円がゆっくり回る) ----
+	if (s.halo)
+	{
+		const int n = 16;
+		const float r = 0.42f;
+		XMMATRIX center = XMMatrixRotationZ(s.haloSpin) * XMMatrixTranslation(0.0f, kHeadSize * 0.62f, -(kHeadSize + 0.06f) * 0.5f - 0.20f) * XMLoadFloat4x4(&m_HeadFrame);
+		for (int i = 0; i < n; i++)
+		{
+			if (i == 3 || i == 4 || i == 11) continue;   // 欠けた所
+			float a = (float)i / (float)n * XM_2PI;
+			EmitBox(XMMatrixScaling(0.15f, 0.05f, 0.04f) * XMMatrixRotationZ(a + XM_PIDIV2) * XMMatrixTranslation(cosf(a) * r, sinf(a) * r, 0.0f) * center,
+				s.haloColor, Add3(s.haloEmission, flash));
+		}
+		// 内側の細い輪(逆に回る)
+		XMMATRIX inner = XMMatrixRotationZ(-s.haloSpin * 1.7f) * XMMatrixTranslation(0.0f, kHeadSize * 0.62f, -(kHeadSize + 0.06f) * 0.5f - 0.22f) * XMLoadFloat4x4(&m_HeadFrame);
+		for (int i = 0; i < 8; i++)
+		{
+			float a = (float)i / 8.0f * XM_2PI;
+			EmitBox(XMMatrixScaling(0.05f, 0.05f, 0.03f) * XMMatrixTranslation(cosf(a) * r * 0.62f, sinf(a) * r * 0.62f, 0.0f) * inner,
+				s.haloColor, Add3(XMFLOAT3(s.haloEmission.x * 1.3f, s.haloEmission.y * 1.3f, s.haloEmission.z * 1.3f), flash));
+		}
+	}
 
 	// ---- 覚醒: 大きな肩鎧と棘、全身の亀裂 ----
 	if (s.awaken > 0.001f)

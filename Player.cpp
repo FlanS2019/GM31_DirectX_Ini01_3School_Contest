@@ -402,6 +402,15 @@ void Player::ApplyWeaponStyle(BlockStyle& style)
 		style.guard = XMFLOAT4(0.30f, 0.26f, 0.22f, 1.0f);
 		style.grip = XMFLOAT4(0.20f, 0.12f, 0.08f, 1.0f);
 		break;
+	case Progress::VoidSword:
+		// 虚空剣ヌル: 光を呑む黒紫の刃に、青白く光る縁
+		style.blade = XMFLOAT4(0.06f, 0.05f, 0.09f, 1.0f);
+		style.bladeEmission = XMFLOAT3(0.06f, 0.02f, 0.12f);
+		style.bladeEdge = XMFLOAT4(0.80f, 0.80f, 1.0f, 1.0f);
+		style.bladeEdgeEmission = XMFLOAT3(0.45f, 0.40f, 1.00f);
+		style.guard = XMFLOAT4(0.78f, 0.74f, 0.96f, 1.0f);
+		style.grip = XMFLOAT4(0.12f, 0.09f, 0.18f, 1.0f);
+		break;
 	default:
 		break;
 	}
@@ -729,9 +738,21 @@ void Player::Update()
 	m_Pose = BlockPose::Lerp(m_Pose, target, Saturate(1.0f - expf(-follow * dt)));
 
 	// 強攻撃の溜め中は刃が光る(仕様書6.2「攻撃前に武器を構える」)/ 反撃チャンス中は刃が青く光る
+	// 見た目はどの場所(町・森・家・ボス戦)でも同じ仕組みで決める: 防具の色 → 剣の形と色 → 外見(最終形態)
 	BlockStyle style;
 	ApplyArmorStyle(style);  // 装備中の防具の色
 	ApplyWeaponStyle(style); // 装備中の武器の形と色
+	if (Progress::GetOutfit() == Progress::OutfitAwakened)
+	{
+		// 外見「黒鉄の最終形態」(タイトル画面と同じ。剣の形はそのまま)。亀裂は鼓動のように脈打つ
+		float beat = powf(0.5f + 0.5f * sinf(m_IdleTime * 5.5f), 3.0f);
+		BlockStyle weapon = style;
+		style = BlockCharacter::MakeAwakenedStyle(style, 1.0f, beat);
+		style.bladeLength = weapon.bladeLength;
+		style.bladeWidth = weapon.bladeWidth;
+		style.bladeThickness = weapon.bladeThickness;
+		style.gripLength = weapon.gripLength;
+	}
 	if (m_State == State::Attack && m_Attack == AttackType::Heavy)
 	{
 		float glow = SmoothStep01((m_AttackTime - 0.25f) / 0.30f) * (1.0f - SmoothStep01((m_AttackTime - 0.75f) / 0.25f));
@@ -750,12 +771,6 @@ void Player::Update()
 	{
 		float k = Saturate(m_CounterTimer / 0.4f) * (0.7f + 0.3f * sinf(m_IdleTime * 25.0f));
 		style.bladeEdgeEmission = XMFLOAT3(style.bladeEdgeEmission.x + 0.3f * k, style.bladeEdgeEmission.y + 0.6f * k, style.bladeEdgeEmission.z + 1.0f * k);
-	}
-	if (GameFlow::IsFinal() && !m_FieldMode && Manager::GetGameObject<Boss>())
-	{
-		// 封印の間(ラスボス戦): タイトル画面と同じ最終形態の見た目(黒鉄の鎧と赤い亀裂)。亀裂は鼓動のように脈打つ
-		float beat = powf(0.5f + 0.5f * sinf(m_IdleTime * 5.5f), 3.0f);
-		style = BlockCharacter::MakeAwakenedStyle(style, 1.0f, beat);
 	}
 	m_Model.SetStyle(style);
 
@@ -2143,6 +2158,7 @@ XMFLOAT3 Player::UltEnergyColor() const
 	case Progress::BlackCleaver: return XMFLOAT3(1.0f, 0.18f, 0.08f);
 	case Progress::HolySword:    return XMFLOAT3(1.0f, 0.90f, 0.55f);
 	case Progress::SiegeBlade:   return XMFLOAT3(1.0f, 0.50f, 0.10f);
+	case Progress::VoidSword:    return XMFLOAT3(0.65f, 0.45f, 1.0f);
 	default:                     return XMFLOAT3(0.75f, 0.92f, 1.0f);
 	}
 }

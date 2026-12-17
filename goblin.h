@@ -48,6 +48,8 @@ private:
 	BlockCharacter m_Model;
 	BlockPose m_Pose;
 	Type m_Type = Type::Swordsman;
+	int m_Rank = 0;                // 0 = ふつう / 1 = ゴブリン王(森の強敵) / 2 = 影のゴブリン(狭間の世界)
+	float m_DrawScale = kScale;
 	State m_State = State::Idle;
 	float m_StateTime = 0.0f;
 	float m_Time = 0.0f;
@@ -103,6 +105,9 @@ public:
 
 	// 置く(配置ファイルの g の行から)。sitting = 焚き火のそばで座っている
 	void Setup(Type type, const Vector3& home, float yaw, bool sitting);
+	// 強さの段階(Setup の後に呼ぶ)。1 = ゴブリン王 / 2 = 影のゴブリン
+	void SetRank(int rank);
+	int GetRank() const { return m_Rank; }
 
 	// プレイヤーの攻撃を受ける(同じ攻撃IDは1回だけ)
 	bool TakeHit(const HitInfo& hit);

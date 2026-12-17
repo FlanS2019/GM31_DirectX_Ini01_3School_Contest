@@ -24,6 +24,7 @@
 #include "title.h"
 #include "town.h"
 #include "townUI.h"
+#include "loadingScreen.h"
 #include "progress.h"
 #include "combat.h"
 #include <cstdlib>
@@ -52,6 +53,9 @@ int Battle::s_EndMouseStartX = 0;
 int Battle::s_EndMouseStartY = 0;
 bool Battle::s_EndMouseMoved = false;
 Battle::EndMenu Battle::s_EndMenu = Battle::EndMenu::Defeat;
+bool Battle::s_SecretRequest = false;
+bool Battle::s_Secret = false;
+bool Battle::s_SecretIntroSeen = false;
 
 namespace
 {
@@ -113,6 +117,21 @@ namespace
 	};
 	const Line kDefeatLines[] = { { 0.9f, 2.4f, "誓いは、ここで潰えるのか──。", nullptr } };
 
+	// 裏ボス「虚無の剣聖」
+	const char* kSaint = "虚無の剣聖";
+	const Line kIntroSecret[] =
+	{
+		{ 0.6f, 3.0f, "欠片が砕け、世界の色が抜け落ちる。……虚無の祭壇。", nullptr },
+		{ 4.0f, 2.8f, "……ルインを斬った者か。ならば、その剣の重さを見せてみろ。", kSaint },
+		{ 7.0f, 2.6f, "我が名は、虚無の剣聖。──いざ。", kSaint },
+	};
+	const float kIntroSecretLength = 10.0f;
+	const Line kClearSecret[] =
+	{
+		{ 1.6f, 3.0f, "……見事だ。この剣は、お前が持っていけ。", kSaint },
+		{ 4.8f, 2.6f, "虚空剣ヌルと、虚ろの鍵を手に入れた。祭壇の奥に、狭間の扉が開く。", nullptr },
+	};
+
 	template<int N>
 	void RunLines(const Line(&lines)[N], float t, int& index)
 	{
@@ -148,6 +167,8 @@ void Battle::Init()
 	Subtitle::Clear();
 
 	s_Stage = GameFlow::GetStage();
+	s_Secret = s_SecretRequest;
+	s_SecretRequest = false;
 	s_Phase = Phase::Intro;
 	s_PhaseTime = 0.0f;
 	s_BattleTime = 0.0f;
@@ -162,16 +183,25 @@ void Battle::Init()
 	s_EndSelected = 0;
 	s_EndMouseMoved = false;
 
-	s_ShortIntro = GameFlow::IsIntroSeen(s_Stage);
+	s_ShortIntro = s_Secret ? s_SecretIntroSeen : GameFlow::IsIntroSeen(s_Stage);
 	s_ShortBossIntro = GameFlow::IsBossIntroSeen(s_Stage);
-	s_IntroEventEnd = s_ShortIntro ? kShortIntroLength : kIntroLength[s_Stage];
+	s_IntroEventEnd = s_ShortIntro ? kShortIntroLength : (s_Secret ? kIntroSecretLength : kIntroLength[s_Stage]);
 
 	// ---- 背景(ステージごとのテーマ)と光 ----
 	int theme = (s_Stage == GameFlow::Area1) ? Arena::ThemeRuins : (s_Stage == GameFlow::Area2 ? Arena::ThemeForge : Arena::ThemeSeal);
+	if (s_Secret) theme = Arena::ThemeVoid;   // 裏ボス: 星の海に浮かぶ虚無の祭壇
 	Arena::SetTheme(theme);
 
 	Light* light = Manager::AddGameObject<Light>();
-	if (theme == Arena::ThemeRuins)
+	if (theme == Arena::ThemeVoid)
+	{
+		// 青白い星明かりと、紫の深い影
+		light->SetDirection(XMFLOAT4(0.70f, -0.50f, 0.52f, 0.0f));
+		light->SetDiffuse(XMFLOAT4(0.82f, 0.86f, 1.00f, 1.0f));
+		light->SetAmbient(XMFLOAT4(0.30f, 0.25f, 0.44f, 1.0f));
+		light->SetBaseMood(0.22f, XMFLOAT3(0.80f, 0.70f, 1.0f));
+	}
+	else if (theme == Arena::ThemeRuins)
 	{
 		// 夕暮れ: 低い西日
 		light->SetDirection(XMFLOAT4(-0.60f, -0.45f, 0.65f, 0.0f));
@@ -187,7 +217,7 @@ void Battle::Init()
 	}
 
 	Manager::AddGameObject<Arena>();
-	if (theme != Arena::ThemeSeal)
+	if (theme != Arena::ThemeSeal && theme != Arena::ThemeVoid)
 	{
 		StageSet* set = Manager::AddGameObject<StageSet>();
 		if (theme == Arena::ThemeForge && s_ShortIntro) set->IgniteAll();
@@ -198,11 +228,11 @@ void Battle::Init()
 	player->SetYaw(0.0f);
 	player->SetInputEnabled(false);
 
-	// ラスボスは最初から祭壇の前に。中ボスはウェーブの後に登場する
-	if (s_Stage == GameFlow::Final)
+	// ラスボス・裏ボスは最初から祭壇の前に。中ボスはウェーブの後に登場する
+	if (s_Stage == GameFlow::Final || s_Secret)
 	{
 		Boss* boss = Manager::AddGameObject<Boss>();
-		boss->SetVariant(Boss::Variant::Final);
+		boss->SetVariant(s_Secret ? Boss::Variant::Phantom : Boss::Variant::Final);
 		boss->SetPosition(kFinalBossPos);
 		boss->SetYaw(XM_PI);
 		if (!s_ShortIntro)
@@ -316,7 +346,8 @@ void Battle::FinishIntroEvent()
 	Camera* camera = Manager::GetGameObject<Camera>();
 	if (camera && camera->GetMode() != Camera::Mode::Battle) camera->SetMode(Camera::Mode::Battle);
 
-	GameFlow::MarkIntroSeen(s_Stage);
+	if (s_Secret) s_SecretIntroSeen = true;
+	else GameFlow::MarkIntroSeen(s_Stage);
 }
 
 void Battle::UpdateIntro()
@@ -341,7 +372,7 @@ void Battle::UpdateIntro()
 			StageSet* set = Manager::GetGameObject<StageSet>();
 			Vector3 p = player ? player->GetPosition() : kPlayerStart;
 
-			switch (s_Stage)
+			switch (s_Secret ? (int)GameFlow::Final : s_Stage)
 			{
 			case GameFlow::Area1:
 				RunLines(kIntroArea1, t, s_LineIndex);
@@ -379,7 +410,8 @@ void Battle::UpdateIntro()
 
 			default:
 			{
-				RunLines(kIntroFinal, t, s_LineIndex);
+				if (s_Secret) RunLines(kIntroSecret, t, s_LineIndex);
+				else RunLines(kIntroFinal, t, s_LineIndex);
 				// 騎士が目を覚まし(3.6秒)、剣を引き抜いて構える(6.6秒)
 				if (boss)
 				{
@@ -392,7 +424,7 @@ void Battle::UpdateIntro()
 						s_CueIndex++;
 						BattleSound::PlayGlobal(BattleSe::Impact, 0.45f, 0.6f);
 						EffectManager* effects = EffectManager::Get();
-						if (effects) effects->SpawnColoredFlash(FromXM(boss->GetHeadPosition()), 1.8f, XMFLOAT3(1.0f, 0.25f, 0.1f), 0.5f);
+						if (effects) effects->SpawnColoredFlash(FromXM(boss->GetHeadPosition()), 1.8f, s_Secret ? XMFLOAT3(0.45f, 0.80f, 1.0f) : XMFLOAT3(1.0f, 0.25f, 0.1f), 0.5f);
 					}
 					if (s_CueIndex == 1 && t >= 7.15f)
 					{
@@ -618,7 +650,28 @@ void Battle::UpdateAreaClear()
 	const float t = s_PhaseTime;
 	StageSet* set = Manager::GetGameObject<StageSet>();
 
-	if (s_Stage == GameFlow::Area1)
+	if (s_Secret)
+	{
+		// 裏ボス撃破: 剣聖の言葉 → 報酬。倒れた剣聖のまわりをゆっくり回る
+		RunLines(kClearSecret, t, s_LineIndex);
+		Boss* boss = Manager::GetGameObject<Boss>();
+		if (s_CueIndex == 0 && t >= 4.6f)
+		{
+			s_CueIndex++;
+			BattleSound::PlayGlobal(BattleSe::Ultimate, 0.7f, 0.9f);
+			Light* light = Manager::GetGameObject<Light>();
+			if (light) light->Flash(0.6f, 0.8f, XMFLOAT3(0.55f, 0.75f, 1.0f));
+			EffectManager* effects = EffectManager::Get();
+			if (effects && boss) effects->SpawnSparks(FromXM(boss->GetChestPosition()), Vector3(0.0f, 1.0f, 0.0f), 50, SparkStyle::Void, 1.4f);
+		}
+		if (t >= 1.4f && boss)
+		{
+			Vector3 b = boss->GetPosition();
+			float a = 0.6f + 0.25f * (t - 1.4f);
+			SetEventCamera(b + Vector3(sinf(a) * 6.5f, 2.4f, cosf(a) * 6.5f), b + Vector3(0.0f, 1.2f, 0.0f), -0.02f);
+		}
+	}
+	else if (s_Stage == GameFlow::Area1)
 	{
 		RunLines(kClearArea1, t, s_LineIndex);
 		if (s_CueIndex == 0 && t >= 2.0f)
@@ -695,12 +748,12 @@ void Battle::OpenEndMenu(EndMenu menu)
 
 const char* Battle::GetEndLabel(int index)
 {
-	if (index == 1) return (s_EndMenu == EndMenu::Defeat) ? "町へ戻る" : "タイトルへ戻る";
+	if (index == 1) return (s_EndMenu == EndMenu::Defeat) ? (s_Secret ? "森へ戻る" : "町へ戻る") : "タイトルへ戻る";
 	if (index == 2) return "ゲームを終了";
 	switch (s_EndMenu)
 	{
-	case EndMenu::Victory:   return "最初から遊ぶ";
-	case EndMenu::AreaClear: return "町へ戻る";
+	case EndMenu::Victory:   return "町へ戻る";   // クリア後の世界へ(最初からはタイトルの新しいスロットで)
+	case EndMenu::AreaClear: return s_Secret ? "森へ戻る" : "町へ戻る";
 	default:                 return "もう一度戦う";
 	}
 }
@@ -743,7 +796,8 @@ void Battle::UpdateEndMenu()
 	// タイトルへ / 終了: 自動セーブしてから(「自動セーブしました」を出す)
 	auto autoSaveExit = [&](bool quit)
 	{
-		if (s_EndMenu == EndMenu::AreaClear) applyAreaClear();
+		if (s_EndMenu == EndMenu::AreaClear && !s_Secret) applyAreaClear();
+		if (s_Secret) World::SetResumePlace(World::ForestPlace, -20.0f, 25.0f, 0.0f);   // 続きは森の古い祭壇の前から
 		if (pause) pause->StartAutoSaveExit(quit);
 		else if (quit) PostQuitMessage(0);
 		else Manager::ChangeScene<Title>(0.8f);
@@ -815,26 +869,49 @@ void Battle::UpdateEndMenu()
 	switch (s_EndSelected)
 	{
 	case 0:
+		if (s_Secret && s_EndMenu != EndMenu::Defeat)
+		{
+			// 裏ボス戦の後: 森の古い祭壇の前へ
+			World::Go(World::ForestPlace, 11);
+			break;
+		}
 		if (s_EndMenu == EndMenu::AreaClear)
 		{
 			// このエリアの記録を合計に足して、次のエリアへ(町長の話・店の品ぞろえが変わる)
 			applyAreaClear();
+			LoadingScreen::Request("最後の町", "封印の核を手に、帰還する", LoadingScreen::ThemeTown);
 			Manager::ChangeScene<Town>(0.9f);
 			break;
 		}
 		else if (s_EndMenu == EndMenu::Victory)
 		{
-			// 最初から: 町のプロローグから
-			GameFlow::StartNewGame();
-			Progress::NewGame();
+			// クリア後の町へ(王国に灯が戻った世界。裏ボスや別の世界への道しるべが現れる)
+			World::SetResumePlace(World::TownPlace, TownMap::kSpawn.x, TownMap::kSpawn.z, TownMap::kSpawnYaw);
+			LoadingScreen::Request("最後の町", "灯の戻った王国で", LoadingScreen::ThemeTown);
 			Manager::ChangeScene<Town>(0.9f);
 			break;
 		}
-		// 敗北: 同じステージをもう一度
+		// 敗北: 同じステージをもう一度(裏ボス戦なら裏ボス戦をもう一度)
+		if (s_Secret)
+		{
+			SetSecret(true);
+			LoadingScreen::Request("虚無の祭壇", "もう一度、挑む", LoadingScreen::ThemeVoid);
+		}
+		else LoadingScreen::RequestBattle(true);
 		Manager::ChangeScene<Battle>(0.8f);
 		break;
 	case 1:
-		if (s_EndMenu == EndMenu::Defeat) Manager::ChangeScene<Town>(0.8f); // 町で準備し直す
+		if (s_EndMenu == EndMenu::Defeat && s_Secret)
+		{
+			// 裏ボスに敗れた: 森の古い祭壇の前で立て直す
+			World::Go(World::ForestPlace, 11);
+		}
+		else if (s_EndMenu == EndMenu::Defeat)
+		{
+			// 町で準備し直す
+			LoadingScreen::Request("最後の町", "態勢を立て直す", LoadingScreen::ThemeTown);
+			Manager::ChangeScene<Town>(0.8f);
+		}
 		else autoSaveExit(false);
 		break;
 	case 2: // ゲームを終了(確認へ。誤操作防止のためデフォルトは「いいえ」)
@@ -849,11 +926,19 @@ void Battle::NotifyBossDefeated()
 {
 	if (s_Phase == Phase::Victory || s_Phase == Phase::Defeat || s_Phase == Phase::AreaClear) return;
 
-	bool final = (s_Stage == GameFlow::Final);
+	bool final = (s_Stage == GameFlow::Final) && !s_Secret;
 	ChangePhase(final ? Phase::Victory : Phase::AreaClear);
 	Subtitle::Clear();
+	if (s_Secret)
+	{
+		// 裏ボスの報酬: 限定の剣「虚空剣ヌル」・虚ろの鍵(狭間の世界へ)・称号・ルーン
+		bool first = !Progress::HasVoidKey();
+		Progress::MarkLooted(Progress::FlagSecretBoss);
+		Progress::GiveWeapon(Progress::VoidSword);
+		Progress::AddRunes(first ? 1500 : 300);
+	}
 	// 中ボスの報酬(まとまったルーン) / ラスボス: 物語の終わり
-	if (final) Progress::SetStory(Progress::Ending);
+	else if (final) Progress::SetStory(Progress::Ending);
 	else Progress::AddRunes(150);
 
 	// 最後の一撃 → スローモーション → ボスが倒れる
@@ -893,3 +978,10 @@ void Battle::NotifyPlayerDefeated()
 		camera->AddFovKick(-0.08f);
 	}
 }
+
+// ---------------------------------------------------------------------------
+// 画面に出すエリアの名前(裏ボス戦は専用)
+// ---------------------------------------------------------------------------
+const char* Battle::GetAreaLabelText() { return s_Secret ? "SECRET" : GameFlow::GetAreaLabel(s_Stage); }
+const char* Battle::GetAreaNameText() { return s_Secret ? "虚無の祭壇" : GameFlow::GetAreaName(s_Stage); }
+const char* Battle::GetObjectiveText() { return s_Secret ? "目的: 虚無の剣聖を討て" : GameFlow::GetObjective(s_Stage); }

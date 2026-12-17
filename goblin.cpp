@@ -86,6 +86,46 @@ namespace
 		return s;
 	}
 
+	// ‹­‚³‚Ì’iŠK‚²‚Æ‚ÌŒ©‚½–Ú
+	void ApplyRankStyle(BlockStyle& s, int rank)
+	{
+		if (rank == 1)
+		{
+			// ƒSƒuƒŠƒ“‰¤: •“S‚ÌŠZ‚ÆŠ•EÔ‚¢–ÚE‘å‚«‚Èçë
+			s.skin = XMFLOAT4(0.30f, 0.45f, 0.20f, 1.0f);
+			s.hand = XMFLOAT4(0.28f, 0.42f, 0.18f, 1.0f);
+			s.helmet = true;
+			s.helmetColor = XMFLOAT4(0.20f, 0.19f, 0.22f, 1.0f);
+			s.torso = XMFLOAT4(0.22f, 0.21f, 0.25f, 1.0f);
+			s.sleeve = XMFLOAT4(0.18f, 0.17f, 0.20f, 1.0f);
+			s.trim = XMFLOAT4(0.75f, 0.18f, 0.12f, 1.0f);
+			s.eye = XMFLOAT4(1.0f, 0.25f, 0.10f, 1.0f);
+			s.eyeEmission = XMFLOAT3(1.2f, 0.20f, 0.05f);
+			s.blade = XMFLOAT4(0.20f, 0.19f, 0.21f, 1.0f);
+			s.bladeEdge = XMFLOAT4(0.95f, 0.35f, 0.15f, 1.0f);
+			s.bladeEdgeEmission = XMFLOAT3(0.45f, 0.10f, 0.03f);
+			s.bladeLength = 1.05f;
+			s.bladeWidth = 0.24f;
+		}
+		else if (rank == 2)
+		{
+			// ‰e‚ÌƒSƒuƒŠƒ“: ‡‚ª‚©‚Á‚½•‚¢‘ÌEŒõ‚é‡‚Ì–Ú
+			s.skin = XMFLOAT4(0.16f, 0.12f, 0.24f, 1.0f);
+			s.hand = XMFLOAT4(0.14f, 0.10f, 0.22f, 1.0f);
+			s.hair = XMFLOAT4(0.05f, 0.04f, 0.08f, 1.0f);
+			s.torso = XMFLOAT4(0.10f, 0.08f, 0.16f, 1.0f);
+			s.sleeve = XMFLOAT4(0.12f, 0.09f, 0.18f, 1.0f);
+			s.trim = XMFLOAT4(0.55f, 0.35f, 0.95f, 1.0f);
+			s.legs = XMFLOAT4(0.08f, 0.06f, 0.12f, 1.0f);
+			s.boots = XMFLOAT4(0.05f, 0.04f, 0.08f, 1.0f);
+			s.eye = XMFLOAT4(0.80f, 0.55f, 1.0f, 1.0f);
+			s.eyeEmission = XMFLOAT3(0.80f, 0.40f, 1.30f);
+			s.blade = XMFLOAT4(0.12f, 0.10f, 0.18f, 1.0f);
+			s.bladeEdge = XMFLOAT4(0.75f, 0.60f, 1.0f, 1.0f);
+			s.bladeEdgeEmission = XMFLOAT3(0.35f, 0.20f, 0.65f);
+		}
+	}
+
 	BlockPose MakePose(XMFLOAT3 body, XMFLOAT3 head, XMFLOAT3 armL, XMFLOAT3 armR,
 		float legL, float legR, XMFLOAT3 weapon, float bodyY, float bodyForward = 0.0f)
 	{
@@ -146,11 +186,38 @@ void Goblin::Setup(Type type, const Vector3& home, float yaw, bool sitting)
 	m_WanderTarget = m_Home;
 	m_WanderTimer = RandomRange(1.0f, 4.0f);
 	m_StrafeDir = (rand() % 2 == 0) ? 1.0f : -1.0f;
+	m_Rank = 0;
+	m_DrawScale = kScale;
 	m_Model.SetStyle(MakeGoblinStyle(type));
 	m_Pose = sitting ? SitPose() : StancePose();
 	ChangeState(sitting ? State::Idle : State::Wander);
-	m_Model.SetTransform(XMFLOAT3(m_Position.x, 0.0f, m_Position.z), m_Yaw, kScale);
+	m_Model.SetTransform(XMFLOAT3(m_Position.x, 0.0f, m_Position.z), m_Yaw, m_DrawScale);
 	m_Model.SetPose(m_Pose);
+	m_Model.UpdateMatrices();
+}
+
+void Goblin::SetRank(int rank)
+{
+	m_Rank = rank;
+	if (rank == 1)
+	{
+		// ƒSƒuƒŠƒ“‰¤: ‘å‚«‚­A‚Æ‚Ä‚à‘Å‚½‚ê‹­‚¢BˆêŒ‚‚àd‚¢
+		m_MaxHp = 950.0f;
+		m_Damage = 72.0f;
+		m_DrawScale = kScale * 1.45f;
+	}
+	else if (rank == 2)
+	{
+		// ‰e‚ÌƒSƒuƒŠƒ“: ‚Ó‚Â‚¤‚ÌƒSƒuƒŠƒ“‚Ì”{ˆÈã‚Ì‘Ì—Í‚ÆAd‚¢ˆêŒ‚
+		m_MaxHp *= 2.3f;
+		m_Damage *= 1.6f;
+		m_DrawScale = kScale * 1.08f;
+	}
+	m_Hp = m_MaxHp;
+	BlockStyle s = MakeGoblinStyle(m_Type);
+	ApplyRankStyle(s, m_Rank);
+	m_Model.SetStyle(s);
+	m_Model.SetTransform(XMFLOAT3(m_Position.x, 0.0f, m_Position.z), m_Yaw, m_DrawScale);
 	m_Model.UpdateMatrices();
 }
 
@@ -298,6 +365,7 @@ void Goblin::Update()
 	m_Pose = BlockPose::Lerp(m_Pose, target, Saturate(1.0f - expf(-follow * dt)));
 
 	BlockStyle style = MakeGoblinStyle(m_Type);
+	ApplyRankStyle(style, m_Rank);
 	if (m_State == State::Windup && m_Type == Type::Swordsman)
 	{
 		// a‚è‚©‚©‚é‘O‚Én‚Æ–Ú‚ªŒõ‚é(Œ©‚Ä‚©‚ç”ğ‚¯‚é‡})
@@ -306,7 +374,7 @@ void Goblin::Update()
 		style.eyeEmission = XMFLOAT3(0.55f + 0.9f * glow, 0.42f + 0.4f * glow, 0.05f);
 	}
 	m_Model.SetStyle(style);
-	m_Model.SetTransform(XMFLOAT3(m_Position.x, 0.0f, m_Position.z), m_Yaw, kScale);
+	m_Model.SetTransform(XMFLOAT3(m_Position.x, 0.0f, m_Position.z), m_Yaw, m_DrawScale);
 	m_Model.SetPose(m_Pose);
 	m_Model.UpdateMatrices();
 }
@@ -371,7 +439,7 @@ void Goblin::UpdateChase(float dt)
 
 	if (m_Type == Type::Swordsman)
 	{
-		if (canAttack && dist <= kSwordRange)
+		if (canAttack && dist <= kSwordRange * (m_DrawScale / kScale))
 		{
 			ChangeState(State::Windup);
 			m_GlintDone = false;
@@ -496,7 +564,7 @@ void Goblin::UpdateStrike(float dt)
 		Vector3 p = player->GetPosition();
 		Vector3 to(p.x - m_Position.x, 0.0f, p.z - m_Position.z);
 		float len = to.length();
-		if (len <= kSwordReach && (len < 0.6f || Vector3::dot(to * (1.0f / len), forward) > 0.45f))
+		if (len <= kSwordReach * (m_DrawScale / kScale) && (len < 0.6f || Vector3::dot(to * (1.0f / len), forward) > 0.45f))
 		{
 			m_HitDone = true;
 			Vector3 dir = (len > 0.001f) ? to * (1.0f / len) : forward;
@@ -583,7 +651,7 @@ void Goblin::UpdateStones(float dt)
 				Vector3 dir(s.velocity.x, 0.0f, s.velocity.z);
 				if (dir.length() > 0.001f) dir.normalize();
 				BossHitInfo info;
-				info.damage = kStoneDamage;
+				info.damage = m_Damage;
 				info.knockback = 2.0f;
 				info.direction = dir;
 				info.point = s.position;
@@ -764,7 +832,16 @@ bool Goblin::TakeHit(const HitInfo& hit)
 		return true;
 	}
 
-	m_Knockback = hit.direction * (hit.knockback * 1.5f + 2.0f);
+	if (m_Rank == 1)
+	{
+		// ƒSƒuƒŠƒ“‰¤: d‚¢ˆêŒ‚‚Å‚µ‚©‚æ‚ë‚¯‚È‚¢(UŒ‚’†‚Í~‚Ü‚ç‚È‚¢)
+		m_Knockback = hit.direction * (hit.knockback * 0.4f);
+		if (!hit.heavy || m_State == State::Windup || m_State == State::Strike) return true;
+	}
+	else
+	{
+		m_Knockback = hit.direction * (hit.knockback * 1.5f + 2.0f);
+	}
 	ChangeState(State::Stagger);
 	m_StaggerDuration = hit.heavy ? 0.75f : 0.40f;
 	return true;
@@ -789,13 +866,25 @@ void Goblin::Die()
 
 	// •ñV: ƒ‹[ƒ“(Â‚¢Œõ‚ªƒvƒŒƒCƒ„[‚Ö‹z‚¢‚Ü‚ê‚é)B‚Ü‚ê‚É‰ñ•œ–ò
 	int runes = (m_Type == Type::Thrower) ? 6 + rand() % 5 : 8 + rand() % 7;
+	if (m_Rank == 1) runes = 400;
+	else if (m_Rank == 2) runes = 25 + rand() % 16;
+	if (m_Rank == 1 && !Progress::IsLooted(Progress::FlagShardElite))
+	{
+		// ƒSƒuƒŠƒ“‰¤‚ğ“|‚µ‚½: ••ˆó‚ÌŒ‡•Ğ(— ƒ{ƒX‚Ì‰ğ•úğŒ‚Ì‚Ğ‚Æ‚Â)
+		Progress::MarkLooted(Progress::FlagShardElite);
+		char note[64];
+		sprintf_s(note, "••ˆó‚ÌŒ‡•Ğ‚ğè‚É“ü‚ê‚½(%d/3)", Progress::GetShardCount());
+		TownUI::PushItemNotice(note);
+		if (effects) effects->SpawnColoredFlash(chest, 2.4f, XMFLOAT3(0.75f, 0.45f, 1.0f), 0.6f);
+		BattleSound::PlayGlobal(BattleSe::Ultimate, 1.2f, 0.6f);
+	}
 	Progress::AddRunes(runes);
 	char text[64];
 	sprintf_s(text, "ƒ‹[ƒ“ +%d", runes);
 	TownUI::PushItemNotice(text);
 	Player* player = Manager::GetGameObject<Player>();
 	if (effects && player) effects->SpawnStream(chest, player->GetPosition() + Vector3(0.0f, 1.1f, 0.0f), 8, SparkStyle::Parry, 0.5f);
-	if ((rand() % 100) < 10 && Progress::GetItemCount(Progress::Potion) < Progress::kMaxItems)
+	if ((rand() % 100) < (m_Rank == 0 ? 10 : 35) && Progress::GetItemCount(Progress::Potion) < Progress::kMaxItems)
 	{
 		Progress::AddItem(Progress::Potion, 1);
 		TownUI::PushItemNotice("‰ñ•œ–ò ~1");
@@ -805,9 +894,10 @@ void Goblin::Die()
 void Goblin::GetHurtCapsule(Vector3& outA, Vector3& outB, float& outRadius) const
 {
 	// ¬‚³‚¢“G‚È‚Ì‚ÅAŒ•‚ª“–‚½‚é”ÍˆÍ‚ğŒ©‚½–Ú‚æ‚è‘å‚«‚ß‚Éæ‚é(“ª‚Ìã‚ğ’Ê‚é‰¡U‚è‚âA×‚¢n‚Å‚à“–‚½‚é‚æ‚¤‚É)
+	float k = m_DrawScale / kScale;   // ƒSƒuƒŠƒ“‰¤‚Í‘å‚«‚¢
 	outA = Vector3(m_Position.x, 0.05f, m_Position.z);
-	outB = Vector3(m_Position.x, 1.75f, m_Position.z);
-	outRadius = kRadius + 0.40f;
+	outB = Vector3(m_Position.x, 1.75f * k, m_Position.z);
+	outRadius = (kRadius + 0.40f) * (k > 1.0f ? 1.0f + (k - 1.0f) * 0.6f : 1.0f);
 }
 
 void Goblin::DrawHpBar() const
@@ -819,7 +909,7 @@ void Goblin::DrawHpBar() const
 	float rate = Saturate(m_Hp / m_MaxHp);
 	XMFLOAT3 head = m_Model.GetHeadPosition();
 	XMFLOAT3 c(head.x, head.y + 0.55f, head.z);
-	const float w = 0.8f;
+	const float w = (m_Rank == 1) ? 1.6f : 0.8f;   // ƒSƒuƒŠƒ“‰¤‚Í’·‚¢ƒQ[ƒW
 	BlockMesh::DrawBox(c, XMFLOAT3(w + 0.06f, 0.11f, 0.03f), yaw, XMFLOAT4(0.05f, 0.05f, 0.05f, 1.0f), XMFLOAT3(0.02f, 0.02f, 0.02f));
 	// Ô‚¢ƒQ[ƒW(¶‚©‚çŒ¸‚é): Œü‚«‚É‡‚í‚¹‚Ä¶’[‚ğ‚»‚ë‚¦‚é
 	float fill = w * rate;

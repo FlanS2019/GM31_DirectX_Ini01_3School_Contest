@@ -1,6 +1,7 @@
 // progress.cpp
 #include "main.h"
 #include "progress.h"
+#include <cstdio>
 
 int Progress::s_Runes = 0;
 int Progress::s_Items[Progress::ItemCount] = {};
@@ -11,6 +12,7 @@ int Progress::s_WeaponLevel[Progress::WeaponCount] = {};
 int Progress::s_ArmorEquipped = Progress::TravelerClothes;
 bool Progress::s_SpecialOwned[Progress::SpecialCount] = {};
 int Progress::s_SpecialSelected = Progress::SpecialBasic;
+int Progress::s_Outfit = Progress::OutfitArmor;
 int Progress::s_Story = Progress::Prologue;
 bool Progress::s_MayorHeard[Progress::Ending + 1] = {};
 int Progress::s_LastGain = 0;
@@ -34,6 +36,8 @@ namespace
 			150, 1.20f, 1.50f, 1.10f, 1.25f, 0.15f, 0.045f, 0.26f, "速い", Progress::ToFinal, false, 2 },
 		{ "破城の大剣", "城門ごと敵を叩き割るための巨大な剣。最も重く、最も強い。", 3000,
 			175, 0.88f, 1.75f, 1.60f, 1.65f, 0.26f, 0.060f, 0.34f, "とても遅い", Progress::ToFinal, true, 2 },
+		{ "虚空剣ヌル", "虚無の剣聖が遺した、光を呑む剣。剣の速さで、どの大剣よりも重く斬る。", 0,
+			190, 1.28f, 1.85f, 1.25f, 1.38f, 0.13f, 0.040f, 0.26f, "速い", Progress::Ending, false, 0 },
 	};
 
 	// 防具の性能表。色はブロックの胴・袖・縁取り・脚・靴
@@ -57,6 +61,9 @@ namespace
 		{ "聖騎士の鎧", "白銀に金の縁取りを施した聖騎士の鎧。受けるダメージを4割減らす。", 2800, 44, 0.40f, Progress::ToFinal,
 			XMFLOAT4(0.92f, 0.92f, 0.95f, 1.0f), XMFLOAT4(0.82f, 0.83f, 0.88f, 1.0f), XMFLOAT4(0.95f, 0.76f, 0.28f, 1.0f),
 			XMFLOAT4(0.70f, 0.70f, 0.76f, 1.0f), XMFLOAT4(0.55f, 0.48f, 0.30f, 1.0f), 2 },
+		{ "星霜の外套", "狭間の世界の星々を織りこんだ外套。軽いのに、受けるダメージを4割5分減らす。", 0, 50, 0.45f, Progress::Ending,
+			XMFLOAT4(0.10f, 0.12f, 0.28f, 1.0f), XMFLOAT4(0.14f, 0.16f, 0.36f, 1.0f), XMFLOAT4(0.78f, 0.86f, 1.00f, 1.0f),
+			XMFLOAT4(0.08f, 0.09f, 0.20f, 1.0f), XMFLOAT4(0.20f, 0.22f, 0.40f, 1.0f), 0 },
 	};
 
 	// 必殺技の表
@@ -92,6 +99,7 @@ void Progress::NewGame()
 	for (int i = 0; i < SpecialCount; i++) s_SpecialOwned[i] = false;
 	s_SpecialOwned[SpecialBasic] = true;
 	s_SpecialSelected = SpecialBasic;
+	s_Outfit = OutfitArmor;
 	s_Story = Prologue;
 	for (int i = 0; i <= Ending; i++) s_MayorHeard[i] = false;
 	for (int i = 0; i < 64; i++) s_Looted[i] = false;
@@ -158,7 +166,16 @@ const char* Progress::GetObjective()
 	case ToStage1: return "深い森の奥の封印の門から「崩れた採掘場」へ向かう";
 	case ToStage2: return "深い森の奥の封印の門から「古代遺跡の神殿」へ向かう";
 	case ToFinal:  return "深い森の奥の封印の門から「封印の間」へ向かう";
-	default:       return "災厄は去った";
+	default:
+	{
+		// クリア後: 裏ボスと別の世界への道しるべ
+		static char buf[96];
+		int shards = GetShardCount();
+		if (!HasVoidKey() && shards < 3) { sprintf_s(buf, "封印の欠片を探す(%d/3)", shards); return buf; }
+		if (!HasVoidKey()) return "深い森の「古い祭壇」に、三つの欠片を捧げる";
+		if (!IsLooted(FlagRiftArmor)) { sprintf_s(buf, "狭間の世界で「記憶の結晶」を探す(%d/3)", GetRiftCrystalCount()); return buf; }
+		return "災厄は去った ── 旅は続く";
+	}
 	}
 }
 
@@ -234,6 +251,7 @@ void Progress::ExportExt(SnapshotExt& out)
 {
 	out = SnapshotExt{};
 	for (int i = 0; i < WeaponCount && i < 16; i++) out.weaponLevel[i] = s_WeaponLevel[i];
+	out.reserved[0] = s_Outfit;   // 外見(版2の予備の場所を使う。古いデータは 0 = 防具の見た目)
 }
 
 void Progress::ImportExt(const SnapshotExt& in)
@@ -243,4 +261,5 @@ void Progress::ImportExt(const SnapshotExt& in)
 		int lv = in.weaponLevel[i];
 		s_WeaponLevel[i] = (lv < 0) ? 0 : (lv > kMaxWeaponLevel ? kMaxWeaponLevel : lv);
 	}
+	s_Outfit = (in.reserved[0] == OutfitAwakened) ? OutfitAwakened : OutfitArmor;
 }

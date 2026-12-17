@@ -145,6 +145,8 @@
     <ClCompile Include="townMap.cpp" />
     <ClCompile Include="townUI.cpp" />
     <ClCompile Include="areaSound.cpp" />
+    <ClCompile Include="loadingScreen.cpp" />
+    <ClCompile Include="rift.cpp" />
     <ClCompile Include="save.cpp" />
     <ClCompile Include="city.cpp" />
     <ClCompile Include="propModel.cpp" />
@@ -201,6 +203,8 @@
     <ClInclude Include="townMap.h" />
     <ClInclude Include="townUI.h" />
     <ClInclude Include="areaSound.h" />
+    <ClInclude Include="loadingScreen.h" />
+    <ClInclude Include="rift.h" />
     <ClInclude Include="save.h" />
     <ClInclude Include="city.h" />
     <ClInclude Include="propModel.h" />

@@ -20,6 +20,7 @@ public:
 		CityPlace = 5,   // 交易都市リーベルト(草原の東の街道の先。2つ目の街)
 		HouseC = 6,      // 交易都市: 宿屋「金の杯亭」の中
 		HouseD = 7,      // 交易都市: 職人の家の中
+		RiftPlace = 8,   // 狭間の世界(裏ボスを倒すと、森の古い祭壇の奥に扉が開く)
 	};
 
 	// 続きから遊ぶ場所(セーブデータに入る。中身を変えたら save.cpp の版を上げる)
@@ -57,5 +58,5 @@ private:
 	static int s_Here;
 	static Location s_Resume;
 	static bool s_ResumePending;   // 次のシーンの TakeSpawn で再開の位置を返す
-	static void ChangeTo(int place, float fade);
+	static void ChangeTo(int place, float fade, bool loading);
 };

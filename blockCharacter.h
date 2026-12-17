@@ -72,6 +72,21 @@ struct BlockStyle
 	XMFLOAT4 crackColor{ 1.0f, 0.32f, 0.10f, 1.0f };
 	XMFLOAT3 crackEmission{ 0.0f, 0.0f, 0.0f };
 	bool sweptHorns = false; // 兜の角を後ろへ流す(覚醒したプレイヤー用。ボスの横に張り出す角と区別)
+
+	// DREADBLADE: 裏ボス「虚無の剣聖」の見た目(ほかのキャラクターは使わない)
+	bool hood = false;       // 兜の代わりに頭巾と白い仮面(目の位置に一本の光の筋)
+	XMFLOAT4 hoodColor{ 0.10f, 0.08f, 0.14f, 1.0f };
+	XMFLOAT4 maskColor{ 0.90f, 0.88f, 0.94f, 1.0f };
+	bool cape = false;       // 肩から背中へ長い外套(3枚つなぎで、なびく)
+	XMFLOAT4 capeColor{ 0.07f, 0.05f, 0.11f, 1.0f };
+	XMFLOAT4 capeLining{ 0.30f, 0.10f, 0.45f, 1.0f };
+	XMFLOAT3 capeLiningEmission{ 0.10f, 0.02f, 0.18f };
+	float capeSway = 0.0f;   // 左右・前後の揺れ(外から毎フレーム渡す)
+	float capeLift = 0.0f;   // 0..1 走る・跳ぶと後ろへ持ち上がる
+	bool halo = false;       // 頭の後ろの欠けた光輪
+	XMFLOAT4 haloColor{ 0.55f, 0.45f, 0.95f, 1.0f };
+	XMFLOAT3 haloEmission{ 0.55f, 0.40f, 1.20f };
+	float haloSpin = 0.0f;   // 回転(外から毎フレーム渡す)
 };
 
 class BlockCharacter

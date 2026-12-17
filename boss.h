@@ -27,6 +27,7 @@ public:
 		Final = 0,    // 黒鉄の騎士(ラスボス): フェーズ2・宇宙転移・召喚・再生あり
 		Gatekeeper,   // 守門兵(中ボス1): 大盾と大剣。大振りで分かりやすく、攻撃後の隙が長い
 		Executioner,  // 双刃の執行者(中ボス2): 二刀流。素早い接近と連続攻撃
+		Phantom,      // 虚無の剣聖(裏ボス): 細身の長剣。瞬間移動・幻影連斬・次元斬・虚無の環
 	};
 
 	enum class State
@@ -54,6 +55,9 @@ public:
 		JumpSlam,   // 跳躍叩きつけ: 跳び上がってプレイヤーの近くへ叩きつける(着地点に予告リング)
 		Summon,     // 召喚(フェーズ2): 剣を掲げて虚無の兵を呼び出す
 		Judgment,   // 黒鉄の断罪(最終フェーズ・ラスボス専用の必殺技): 宙に浮き、黒い剣を次々とプレイヤーへ落とし、最後に叩きつけて衝撃波
+		PhantomClones, // 幻影連斬(裏ボス): 分身を3体呼び、予告の線に沿って次々に駆け抜けさせる
+		DimensionCut,  // 次元斬(裏ボス): プレイヤーの足元を通る光の線が走り、少し遅れて空間ごと斬る(2回)
+		VoidRing,      // 虚無の環(裏ボス・後半): 中央へ跳び、外から縮んでくる環を2つ(隙間を抜ける)→ 外へ広がる衝撃波
 		Count
 	};
 
@@ -166,6 +170,29 @@ private:
 	bool m_JudgeDone[kJudgeStrikes] = {};
 	bool m_JudgeSlamDone = false;
 
+	// 裏ボス「虚無の剣聖」専用の技
+	static const int kCloneCount = 3;
+	static const int kCutCount = 5;     // 1回目に3本、2回目に2本
+	float m_SpecialCooldown = 4.0f;
+	int m_SpecialNext = 0;
+	int m_SpecialHitBase = 0;
+	Vector3 m_CloneStart[kCloneCount];
+	Vector3 m_CloneDir[kCloneCount];
+	bool m_CloneMarked[kCloneCount] = {};
+	bool m_CloneHit[kCloneCount] = {};
+	bool m_CloneDashSound[kCloneCount] = {};
+	Vector3 m_CutCenter[kCutCount];
+	float m_CutYaw[kCutCount] = {};
+	bool m_CutMarked[kCutCount] = {};
+	bool m_CutDone[kCutCount] = {};
+	Vector3 m_VoidCenter{ 0, 0, 0 };
+	float m_VoidGap[2][3] = {};
+	bool m_VoidStarted[2] = {};
+	bool m_VoidHit[2] = {};
+	bool m_VoidBlinkDone = false;
+	bool m_VoidBurstDone = false;
+	BlockCharacter m_Clone;          // 幻影(分身)を描く
+
 	static int s_NextHitId;
 
 	void ChangeState(State state);
@@ -186,6 +213,10 @@ private:
 	void EnterPhase3();
 	void UpdateJudgment(float t);
 	void DrawJudgment() const;
+	void UpdatePhantomSpecial(float t);
+	void DrawPhantomFx();
+	void PhantomBlink();
+	static bool IsPhantomSpecial(AttackKind kind) { return kind == AttackKind::PhantomClones || kind == AttackKind::DimensionCut || kind == AttackKind::VoidRing; }
 	float DistanceToPlayer() const;
 	BlockPose BuildPose() const;
 	BlockPose BuildAttackPose() const;
@@ -260,7 +291,7 @@ public:
 
 	float GetJumpHeight() const { return m_JumpY; }
 	// フェーズ2の再生中か(体勢崩し・移行演出・撃破中は止まる)
-	bool IsRegenerating() const { return m_Phase2 && m_State != State::Dead && m_State != State::Break && m_State != State::PhaseShift; }
+	bool IsRegenerating() const { return m_Phase2 && m_Variant == Variant::Final && m_State != State::Dead && m_State != State::Break && m_State != State::PhaseShift; }
 	float GetRegenRate() const;   // 1秒あたりの回復量
 
 private:

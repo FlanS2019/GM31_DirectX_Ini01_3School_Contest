@@ -66,6 +66,11 @@ private:
 	static bool s_EndMouseMoved;
 	static EndMenu s_EndMenu;
 
+	// 裏ボス戦(森の古い祭壇から)。ストーリーのステージとは別に戦う
+	static bool s_SecretRequest;    // 次の戦闘を裏ボス戦にする(SetSecret)
+	static bool s_Secret;           // 今の戦闘が裏ボス戦
+	static bool s_SecretIntroSeen;
+
 	static void ChangePhase(Phase phase);
 	static void UpdateIntro();
 	static void UpdateWaves();
@@ -105,7 +110,15 @@ public:
 	// ウェーブ(エリア1・2)
 	static int GetWave() { return s_Wave; }
 	static int GetWaveCount();
-	static bool HasWaves() { return s_Stage != 2; }
+	static bool HasWaves() { return s_Stage != 2 && !s_Secret; }
+
+	// 裏ボス戦: ChangeScene<Battle>() の前に SetSecret(true)
+	static void SetSecret(bool secret) { s_SecretRequest = secret; }
+	static bool IsSecret() { return s_Secret; }
+	// 画面に出すエリアの名前(裏ボス戦は専用)
+	static const char* GetAreaLabelText();
+	static const char* GetAreaNameText();
+	static const char* GetObjectiveText();
 
 	// 「BATTLE START」が出ている時間
 	static constexpr float kBattleStartDuration = 1.6f;

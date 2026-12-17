@@ -20,6 +20,8 @@
 #include "world.h"
 #include "goblin.h"
 #include "save.h"
+#include "loadingScreen.h"
+#include "effectManager.h"
 #include <cstdio>
 #include <cstring>
 #include <cmath>
@@ -162,6 +164,7 @@ namespace
 	{
 		{ "少年 ティム", "わあっ、5つ全部！？ 剣士さん、すごいや！" },
 		{ "少年 ティム", "これ、お礼！ ぼくがためたおこづかい。……大事に使ってね！" },
+		{ "少年 ティム", "あとね、これも。石を探してたら川の底で見つけたんだ。冷たく光る、なにかの……かけら？" },
 	};
 	const TownUI::Line kKidThanks[] = { { "少年 ティム", "光る石、ぜんぶ窓のところに並べたんだ。夜になると、星みたいに光るんだよ！" } };
 	const TownUI::Line kTownInnLines[] =
@@ -545,6 +548,7 @@ void TownUI::FindInteraction()
 	const std::vector<PropLayout::Exit>& exits = layout->GetExits();
 	for (int i = 0; i < (int)exits.size(); i++)
 	{
+		if (exits[i].place == World::RiftPlace && !Progress::HasVoidKey()) continue;   // 狭間の扉は虚ろの鍵が無いと開かない
 		float dx = exits[i].x - p.x, dz = exits[i].z - p.z;
 		float d = sqrtf(dx * dx + dz * dz);
 		if (d < exits[i].radius && d < best) { best = d; m_ExitFocus = i; m_InteractFocus = -1; }
@@ -573,6 +577,7 @@ void TownUI::FindInteraction()
 			{
 				m_DepartSel = 0;
 				m_DepartFromGate = true;
+				m_DepartSecret = false;
 				SetMode(Mode::Depart);
 			}
 			return;
@@ -601,6 +606,7 @@ void TownUI::Interact(int index)
 	if (!layout || index < 0 || index >= (int)layout->GetInteracts().size()) return;
 	const Loot::Entry* e = Loot::Find(layout->GetInteracts()[index].id);
 	if (!e) return;
+	if (InteractSecret(e->id)) return;
 
 	// 読む・見る: 会話の窓で文章を出す(何度でも)
 	if (e->kind == Loot::Kind::Read || e->kind == Loot::Kind::Look)
@@ -729,7 +735,7 @@ void TownUI::StartTalk(const TownMap::Npc& npc)
 	{
 		int found = CountStones();
 		if (Progress::IsLooted(kKidRewardFlag)) BeginLines(kKidThanks, 1, After::None);
-		else if (found >= kStoneCount) BeginLines(kKidDone, 2, After::KidReward);
+		else if (found >= kStoneCount) BeginLines(kKidDone, 3, After::KidReward);
 		else if (found == 0) BeginLines(kKidAsk, 3, After::None);
 		else
 		{
@@ -825,6 +831,13 @@ void TownUI::FinishTalk()
 		else ShowNotice("ぐっすり休んだ", 2.0f);
 		PlaySoundOk();
 		break;
+	case After::SecretConfirm:
+		// 祭壇の言葉の後: 挑むかどうかの確認(門の確認の窓を使う)
+		m_DepartSel = 1;
+		m_DepartFromGate = false;
+		m_DepartSecret = true;
+		SetMode(Mode::Depart);
+		break;
 	case After::KidReward:
 		// 光る石を全部届けた: 300ルーンと回復薬
 		if (!Progress::IsLooted(kKidRewardFlag))
@@ -834,6 +847,9 @@ void TownUI::FinishTalk()
 			if (Progress::GetItemCount(Progress::Potion) < Progress::kMaxItems) Progress::AddItem(Progress::Potion, 1);
 			PushItemNotice("ルーン +300");
 			PushItemNotice("回復薬 ×1");
+			char shard[64];
+			sprintf_s(shard, "封印の欠片を手に入れた(%d/3)", Progress::GetShardCount());
+			PushItemNotice(shard);
 			ShowNotice("ティムからお礼をもらった", 2.6f);
 			PlaySoundOk();
 		}
@@ -866,8 +882,9 @@ void TownUI::OpenShop(int type)
 	int cityBit = (TownMap::GetCity() == 1) ? 2 : 1;
 	m_ShopRowN = 0;
 	auto push = [&](int index) { if (m_ShopRowN < 16) m_ShopRows[m_ShopRowN++] = index; };
-	if (type == 0) { for (int i = 0; i < Progress::WeaponCount; i++) if (Progress::GetWeaponInfo(i).shopMask & cityBit) push(i); }
-	else if (type == 2) { for (int i = 0; i < Progress::ArmorCount; i++) if (Progress::GetArmorInfo(i).shopMask & cityBit) push(i); }
+	// 店に並ばない限定品(shopMask 0: 虚空剣・星霜の外套)は、持っていればどの店でも装備を替えられる
+	if (type == 0) { for (int i = 0; i < Progress::WeaponCount; i++) { int m = Progress::GetWeaponInfo(i).shopMask; if ((m & cityBit) || (m == 0 && Progress::IsOwned(i))) push(i); } }
+	else if (type == 2) { for (int i = 0; i < Progress::ArmorCount; i++) { int m = Progress::GetArmorInfo(i).shopMask; if ((m & cityBit) || (m == 0 && Progress::IsArmorOwned(i))) push(i); } }
 	else if (type == 3) { for (int i = 0; i < Progress::SpecialCount; i++) push(i); }
 	else if (type == 4) { for (int i = 0; i < Progress::WeaponCount; i++) if (Progress::IsOwned(i)) push(i); }
 	else { for (int i = 0; i < Progress::ItemCount; i++) push(i); }
@@ -1167,6 +1184,23 @@ void TownUI::UpdateShop()
 		SetMode(Mode::Free);
 		return;
 	}
+	// 防具屋: T で外見を切り替える(ラスボスを倒すと「黒鉄の最終形態」を選べる。性能は今の防具のまま)
+	if (m_ShopType == 2 && Input::GetKeyTrigger('T'))
+	{
+		if (!Progress::IsAwakenedOutfitUnlocked())
+		{
+			m_ShopMessage = "その外見は……王国を救った剣士にしか似合わないわね。";
+			PlaySoundNg();
+		}
+		else
+		{
+			bool awaken = Progress::GetOutfit() != Progress::OutfitAwakened;
+			Progress::SetOutfit(awaken ? Progress::OutfitAwakened : Progress::OutfitArmor);
+			m_ShopMessage = awaken ? "黒鉄の最終形態……性能は今の防具のまま、見た目だけ替えておいたわ。" : "いつもの防具の見た目に戻したわ。";
+			if (menuSound) menuSound->PlayConfirm();
+		}
+		return;
+	}
 	if (ConfirmPressed())
 	{
 		if (menuSound) menuSound->PlayConfirm();
@@ -1211,11 +1245,25 @@ void TownUI::UpdateDepart()
 	if (!(ConfirmPressed() || clicked)) return;
 
 	if (menuSound) menuSound->PlayConfirm();
-	if (m_DepartSel == 0)
+	if (m_DepartSel == 0 && m_DepartSecret)
+	{
+		// 古い祭壇: 欠片を捧げて、裏ボス「虚無の剣聖」との戦いへ
+		m_DepartSecret = false;
+		PauseMenu::SetBlocked(false);
+		BattleSound::PlayGlobal(BattleSe::Ultimate, 0.7f, 0.8f);
+		if (!Manager::IsChangingScene())
+		{
+			Battle::SetSecret(true);
+			LoadingScreen::Request("虚無の祭壇", Progress::HasVoidKey() ? "もう一度、剣聖に挑む" : "虚無の剣聖が待つ", LoadingScreen::ThemeVoid);
+			Manager::ChangeScene<Battle>(1.0f);
+		}
+	}
+	else if (m_DepartSel == 0)
 	{
 		// 出発: 戦闘シーンへ(GameFlowの今のステージ)
 		PauseMenu::SetBlocked(false);
 		BattleSound::PlayGlobal(BattleSe::Impact, 0.8f, 0.6f);
+		if (!Manager::IsChangingScene()) LoadingScreen::RequestBattle(false);
 		Manager::ChangeScene<Battle>(0.9f);
 	}
 	else
@@ -1268,6 +1316,12 @@ void TownUI::DrawHud()
 		if (lv > 0) sprintf_s(plus, " +%d", lv);
 		sprintf_s(buf, "装備　%s%s　／　%s", Progress::GetEquippedInfo().name, plus, Progress::GetEquippedArmorInfo().name);
 		Hud::DrawTextColor(buf, x + 26.0f, 144.0f, 24.0f, 0, 0.85f, 0.82f, 0.78f, 1.0f, 2);
+		// 称号(裏ボスを倒すと)
+		if (Progress::GetTitle())
+		{
+			sprintf_s(buf, "称号「%s」", Progress::GetTitle());
+			Hud::DrawTextColor(buf, x + 400.0f, 196.0f, 22.0f, 2, 0.75f, 0.85f, 1.0f, 0.9f, 2);
+		}
 	}
 
 	// 右下: 操作
@@ -1659,8 +1713,16 @@ void TownUI::DrawShop()
 		Hud::DrawTextColor(m_ShopMessage, kShopRightX + 44.0f, my + 36.0f, 30.0f, 0, 0.95f, 0.92f, 0.86f, a, 2);
 	}
 
-	Hud::DrawTextColor("W/S・マウス 選ぶ　　Enter・E・クリック 決定　　Esc 店を出る", SCREEN_WIDTH * 0.5f, SCREEN_HEIGHT - 120.0f, 22.0f, 1,
+	Hud::DrawTextColor(m_ShopType == 2 ? "W/S・マウス 選ぶ　　Enter・E・クリック 決定　　T 外見を切り替え　　Esc 店を出る"
+		: "W/S・マウス 選ぶ　　Enter・E・クリック 決定　　Esc 店を出る", SCREEN_WIDTH * 0.5f, SCREEN_HEIGHT - 120.0f, 22.0f, 1,
 		0.80f, 0.78f, 0.74f, 0.6f * a, 0);
+	if (m_ShopType == 2)
+	{
+		// 今の外見
+		const char* outfit = (Progress::GetOutfit() == Progress::OutfitAwakened) ? "外見：黒鉄の最終形態" : "外見：防具の見た目";
+		if (!Progress::IsAwakenedOutfitUnlocked()) outfit = "外見：防具の見た目(最終形態はクリア後)";
+		Hud::DrawTextColor(outfit, kShopRightX + kShopRightW - 40.0f, kShopTopY + 28.0f, 22.0f, 2, 0.80f, 0.70f, 0.60f, 0.9f * a, 2);
+	}
 
 	// ---- 確認 ----
 	if (m_Confirm != 0)
@@ -1715,6 +1777,7 @@ void TownUI::UpdateDebugStage()
 	for (int s = Progress::Prologue; s <= story; s++) Progress::MarkMayorHeard(s);
 	PauseMenu::SetBlocked(false);
 	BattleSound::PlayGlobal(BattleSe::Impact, 0.8f, 0.6f);
+	if (!Manager::IsChangingScene()) LoadingScreen::RequestBattle(false);
 	Manager::ChangeScene<Battle>(0.6f);
 }
 
@@ -1749,11 +1812,21 @@ void TownUI::DrawDepart()
 
 	int stage = GameFlow::GetStage();
 	char buf[128];
-	sprintf_s(buf, "%s　%s", GameFlow::GetAreaLabel(stage), GameFlow::GetAreaName(stage));
-	Hud::DrawTextColor(buf, SCREEN_WIDTH * 0.5f, by - 6.0f, 40.0f, 1, 1.0f, 0.88f, 0.70f, a, 2);
-	Hud::DrawTextColor("封印の門をくぐり、ここへ向かいますか？", SCREEN_WIDTH * 0.5f, by + 50.0f, 32.0f, 1, 0.92f, 0.90f, 0.86f, a, 2);
-	Hud::DrawTextColor("※ 戦いが始まると、決着がつくまで町へは戻れません", SCREEN_WIDTH * 0.5f, by + 98.0f, 24.0f, 1, 0.95f, 0.55f, 0.45f, a, 2);
-	const char* opts[2] = { "門をくぐる", "やめる" };
+	if (m_DepartSecret)
+	{
+		// 古い祭壇(裏ボス)
+		Hud::DrawTextColor("SECRET　虚無の剣聖", SCREEN_WIDTH * 0.5f, by - 6.0f, 40.0f, 1, 0.75f, 0.85f, 1.0f, a, 2);
+		Hud::DrawTextColor("三つの欠片を祭壇に捧げますか？", SCREEN_WIDTH * 0.5f, by + 50.0f, 32.0f, 1, 0.92f, 0.90f, 0.86f, a, 2);
+		Hud::DrawTextColor("※ 王国最強の剣士が待っています。支度を整えてから挑みましょう", SCREEN_WIDTH * 0.5f, by + 98.0f, 24.0f, 1, 0.80f, 0.60f, 1.0f, a, 2);
+	}
+	else
+	{
+		sprintf_s(buf, "%s　%s", GameFlow::GetAreaLabel(stage), GameFlow::GetAreaName(stage));
+		Hud::DrawTextColor(buf, SCREEN_WIDTH * 0.5f, by - 6.0f, 40.0f, 1, 1.0f, 0.88f, 0.70f, a, 2);
+		Hud::DrawTextColor("封印の門をくぐり、ここへ向かいますか？", SCREEN_WIDTH * 0.5f, by + 50.0f, 32.0f, 1, 0.92f, 0.90f, 0.86f, a, 2);
+		Hud::DrawTextColor("※ 戦いが始まると、決着がつくまで町へは戻れません", SCREEN_WIDTH * 0.5f, by + 98.0f, 24.0f, 1, 0.95f, 0.55f, 0.45f, a, 2);
+	}
+	const char* opts[2] = { m_DepartSecret ? "欠片を捧げる" : "門をくぐる", "やめる" };
 	for (int i = 0; i < 2; i++)
 	{
 		float x = bx + 120.0f + i * 300.0f;
@@ -1798,4 +1871,129 @@ void TownUI::Draw()
 
 	Hud::DrawFullScreenTint(0.0f, 0.0f, 0.0f, Manager::GetFadeAlpha());
 	Hud::End();
+}
+
+// ===========================================================================
+// 裏ボス・狭間の世界の調べ物(追加改修・最終強化指示書 9章)
+//   33 古木のうろ(封印の欠片) / 34 古い祭壇(欠片を捧げて裏ボスへ) /
+//   35～37 記憶の結晶 / 38 星の祭壇(結晶を還すと星霜の外套)
+// ===========================================================================
+bool TownUI::InteractSecret(int id)
+{
+	static Line lines[6];
+	static char textBuf[3][160];
+	MenuSound* menuSound = Manager::GetGameObject<MenuSound>();
+
+	if (id == 33)
+	{
+		if (Progress::IsLooted(id)) return true;
+		Progress::MarkLooted(id);
+		lines[0] = { "古木のうろ", "光る花をたどった先、古木のうろの奥で、指先に冷たい物が触れた。" };
+		sprintf_s(textBuf[0], "紫に透ける小さなかけら……封印の欠片だ。(%d/3)", Progress::GetShardCount());
+		lines[1] = { "古木のうろ", textBuf[0] };
+		BeginLines(lines, 2, After::None);
+		sprintf_s(textBuf[1], "封印の欠片を手に入れた(%d/3)", Progress::GetShardCount());
+		PushItemNotice(textBuf[1]);
+		BattleSound::PlayGlobal(BattleSe::Ultimate, 1.2f, 0.6f);
+		return true;
+	}
+
+	if (id == 34)
+	{
+		if (menuSound) menuSound->PlayConfirm();
+		int shards = Progress::GetShardCount();
+		int n = 0;
+		lines[n++] = { "古い祭壇", "苔むした石の祭壇。三つのくぼみがあり、縁に古い文字が刻まれている。" };
+		if (Progress::HasVoidKey())
+		{
+			lines[n++] = { "古い祭壇", "欠片はもう光を失っている。祭壇の奥では、狭間の扉が静かに渦を巻いている。" };
+			lines[n++] = { "古い祭壇", "……祭壇に手をかざせば、虚無の剣聖の気配をもう一度呼び起こせそうだ。" };
+			BeginLines(lines, n, After::SecretConfirm);
+			return true;
+		}
+		lines[n++] = { "古い祭壇", "「三つの欠片をそろえし者、虚無の剣の前に立つべし」" };
+		sprintf_s(textBuf[0], "持っている封印の欠片は %d/3 。", shards);
+		lines[n++] = { "古い祭壇", textBuf[0] };
+		if (shards < 3)
+		{
+			// 足りない欠片の手がかり
+			textBuf[1][0] = '\0';
+			if (!Progress::IsLooted(Progress::FlagKidReward)) strcat_s(textBuf[1], "交易都市の子どもが、何か光る物を拾ったらしい。");
+			if (!Progress::IsLooted(Progress::FlagShardForest)) strcat_s(textBuf[1], "森の南西の光る花の先が気になる。");
+			if (!Progress::IsLooted(Progress::FlagShardElite)) strcat_s(textBuf[1], Progress::GetStory() < Progress::ToStage2 ? "森の東の奥から、獣のような気配がする。" : "森の東に陣を張る、ゴブリンの王……。");
+			lines[n++] = { "古い祭壇", textBuf[1] };
+			BeginLines(lines, n, After::None);
+			return true;
+		}
+		if (Progress::GetStory() < Progress::Ending)
+		{
+			lines[n++] = { "古い祭壇", "欠片は共鳴しているが、祭壇は応えない。……まだ、その時ではないようだ。" };
+			lines[n++] = { "古い祭壇", "(王国を救った後に、もう一度来てみよう)" };
+			BeginLines(lines, n, After::None);
+			return true;
+		}
+		if (AnyGoblinFighting())
+		{
+			ShowNotice("敵に狙われている。先に追い払おう", 2.0f);
+			PlaySoundNg();
+			return true;
+		}
+		lines[n++] = { "古い祭壇", "三つの欠片が強く共鳴している……！ 祭壇の奥で、何かが目を覚まそうとしている。" };
+		BeginLines(lines, n, After::SecretConfirm);
+		return true;
+	}
+
+	if (id >= 35 && id <= 37)
+	{
+		if (Progress::IsLooted(id)) return true;
+		Progress::MarkLooted(id);
+		static const char* const kMemories[3] =
+		{
+			"結晶の中に、にぎやかな王都の市場が見える。……ルインに呑まれる前の、最後の春の日。",
+			"結晶の中で、若い騎士たちが剣を掲げて誓いを立てている。その中に、虚無の剣聖の姿があった。",
+			"結晶の中で、小さな灯がともる。最後の町に、初めて明かりが入った夜の記憶だ。",
+		};
+		lines[0] = { "記憶の結晶", kMemories[id - 35] };
+		sprintf_s(textBuf[0], "記憶の結晶を手に入れた(%d/3)。星の祭壇へ還そう。", Progress::GetRiftCrystalCount());
+		lines[1] = { "記憶の結晶", textBuf[0] };
+		BeginLines(lines, 2, After::None);
+		sprintf_s(textBuf[1], "記憶の結晶(%d/3)", Progress::GetRiftCrystalCount());
+		PushItemNotice(textBuf[1]);
+		BattleSound::PlayGlobal(BattleSe::Ultimate, 1.4f, 0.5f);
+		return true;
+	}
+
+	if (id == 38)
+	{
+		if (menuSound) menuSound->PlayConfirm();
+		int c = Progress::GetRiftCrystalCount();
+		if (Progress::IsLooted(Progress::FlagRiftArmor))
+		{
+			lines[0] = { "星の祭壇", "三つの結晶が、星のように静かに瞬いている。" };
+			BeginLines(lines, 1, After::None);
+			return true;
+		}
+		if (c < 3)
+		{
+			lines[0] = { "星の祭壇", "星をかたどった祭壇。三つの結晶をはめるくぼみがある。" };
+			sprintf_s(textBuf[0], "記憶の結晶が足りない(%d/3)。浮島のどこかにあるはずだ。", c);
+			lines[1] = { "星の祭壇", textBuf[0] };
+			BeginLines(lines, 2, After::None);
+			return true;
+		}
+		// 三つそろった: 星霜の外套
+		Progress::MarkLooted(Progress::FlagRiftArmor);
+		Progress::GiveArmor(Progress::StarCloak);
+		lines[0] = { "星の祭壇", "結晶をはめると、祭壇から星の光があふれ出した。" };
+		lines[1] = { "星の祭壇", "光は一枚の外套になって、そっと肩にかかった。……星霜の外套を手に入れた。" };
+		lines[2] = { "星の祭壇", "(防具屋で、いつでも着替えられる)" };
+		BeginLines(lines, 3, After::None);
+		PushItemNotice("星霜の外套を手に入れた");
+		BattleSound::PlayGlobal(BattleSe::Ultimate, 0.9f, 0.8f);
+		EffectManager* effects = EffectManager::Get();
+		Player* player = Manager::GetGameObject<Player>();
+		if (effects && player) effects->SpawnColoredFlash(player->GetPosition() + Vector3(0.0f, 1.2f, 0.0f), 3.0f, XMFLOAT3(0.55f, 0.80f, 1.0f), 0.7f);
+		return true;
+	}
+	return false;
 }
